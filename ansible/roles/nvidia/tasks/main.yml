@@ -1,0 +1,78 @@
+---
+# Kernel modules prebuilt and signed by Canonical, without DKMS (no compiler, no headers)
+# nor the X11/GTK stack pulled by nvidia-driver-*. The -generic metapackage follows the
+# latest kernel: it may install a newer kernel, booted by the reboot below.
+- name: Install the NVIDIA driver
+  ansible.builtin.apt:
+    name:
+      - "linux-modules-nvidia-{{ nvidia_driver_branch }}-server-open-generic"
+      - "nvidia-headless-no-dkms-{{ nvidia_driver_branch }}-server-open"
+      - "nvidia-utils-{{ nvidia_driver_branch }}-server"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+  register: nvidia_driver
+
+- name: Reboot to load the NVIDIA kernel modules
+  ansible.builtin.reboot:
+    reboot_timeout: 600
+  when: nvidia_driver is changed
+
+- name: Check that the GPU is visible
+  ansible.builtin.command: nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
+  register: nvidia_smi
+  changed_when: false
+
+- name: Show the detected GPU
+  ansible.builtin.debug:
+    var: nvidia_smi.stdout_lines
+
+- name: Add the NVIDIA container toolkit repository
+  ansible.builtin.deb822_repository:
+    name: nvidia-container-toolkit
+    types: deb
+    uris: https://nvidia.github.io/libnvidia-container/stable/deb/amd64
+    suites: /
+    signed_by: https://nvidia.github.io/libnvidia-container/gpgkey
+    state: present
+
+# The toolkit packages must share the same version (NVIDIA install guide).
+- name: Install the NVIDIA container toolkit
+  ansible.builtin.apt:
+    name:
+      - "nvidia-container-toolkit={{ nvidia_container_toolkit_version }}"
+      - "nvidia-container-toolkit-base={{ nvidia_container_toolkit_version }}"
+      - "libnvidia-container-tools={{ nvidia_container_toolkit_version }}"
+      - "libnvidia-container1={{ nvidia_container_toolkit_version }}"
+    state: present
+    update_cache: true
+
+# What `nvidia-ctk runtime configure --runtime=docker` would add, merged by Ansible instead:
+# nvidia-ctk rewrites the file in its own format, which the storage role reformats on each
+# run, so both roles reported a change and restarted Docker every time. Both now write the
+# same canonical JSON (sorted keys, 2-space indent).
+- name: Read the Docker daemon configuration
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: nvidia_docker_daemon_json
+  failed_when:
+    - nvidia_docker_daemon_json is failed
+    - "'not found' not in nvidia_docker_daemon_json.msg | default('')"  # Absent on a new instance
+
+- name: Register the NVIDIA runtime with Docker
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: "{{ nvidia_docker_daemon | to_nice_json(indent=2) }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    nvidia_docker_daemon: >-
+      {{ ((nvidia_docker_daemon_json.content | b64decode | from_json)
+          if nvidia_docker_daemon_json.content is defined else {})
+         | combine({'runtimes': {'nvidia': {'args': [], 'path': 'nvidia-container-runtime'}}},
+                   recursive=true) }}
+  notify: Restart docker
+
+- name: Apply pending Docker restart before starting containers
+  ansible.builtin.meta: flush_handlers

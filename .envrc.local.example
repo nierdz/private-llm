@@ -1,0 +1,11 @@
+# Personal settings: copy to .envrc.local (gitignored), adapt, then run `direnv allow`.
+# Without direnv, export these variables in your shell before running make.
+
+# KeePassXC database holding the ansible-vault password.
+export KEEPASSXC_DB="${HOME}/Documents/passwords.kdbx"
+
+# Entry holding the vault password (created by `make vault-pass-init`).
+# export KEEPASSXC_VAULT_ENTRY="private-llm-ansible-vault"
+
+# Extra unlock options if your database uses a key file or a YubiKey.
+# export KEEPASSXC_CLI_ARGS="--key-file ${HOME}/.keys/passwords.keyx"

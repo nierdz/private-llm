@@ -1,0 +1,9 @@
+---
+profile: moderate
+
+exclude_paths:
+  - venv/
+  - ansible/vendor/
+  - ansible/group_vars/all/vault.yml
+  - terraform/
+  - secrets/

@@ -1,0 +1,46 @@
+---
+- name: Count the GPUs of the instance
+  ansible.builtin.command: nvidia-smi --list-gpus
+  register: vllm_gpus
+  changed_when: false
+
+- name: Split the model across every GPU unless a size is forced
+  ansible.builtin.set_fact:
+    vllm_tensor_parallel_size_effective: >-
+      {{ (vllm_gpus.stdout_lines | length) if vllm_tensor_parallel_size == 'auto' else vllm_tensor_parallel_size }}
+
+- name: Run the vLLM OpenAI/Anthropic compatible server
+  community.docker.docker_container:
+    name: vllm
+    image: "{{ vllm_image }}:{{ vllm_version }}"
+    state: started
+    restart_policy: unless-stopped
+    ipc_mode: host
+    device_requests:
+      - driver: nvidia
+        count: -1
+        capabilities:
+          - - gpu
+    published_ports:
+      - "127.0.0.1:{{ vllm_port }}:8000"
+    volumes:
+      - "{{ llm_data_mount }}/huggingface:/root/.cache/huggingface"
+      # torch.compile and CUDA graph caches: faster startups after the first one.
+      - "{{ llm_data_mount }}/vllm-cache:/root/.cache/vllm"
+    env: "{{ {'VLLM_API_KEY': vllm_api_key} | combine({'HF_TOKEN': vllm_hf_token} if vllm_hf_token else {}) }}"
+    command: >-
+      {{ [vllm_model] + vllm_base_args
+         + (['--language-model-only'] if vllm_language_model_only | bool else [])
+         + (['--speculative-config', vllm_speculative_config | to_json] if vllm_speculative_config else [])
+         + vllm_extra_args }}
+  no_log: true  # The environment contains secrets.
+
+- name: Wait for vLLM to load the model (first start downloads the weights)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ vllm_port }}/health"
+    status_code: 200
+  register: vllm_health
+  until: vllm_health.status == 200
+  retries: 180
+  delay: 10
+  changed_when: false

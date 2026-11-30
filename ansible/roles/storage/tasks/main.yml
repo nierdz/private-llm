@@ -1,0 +1,143 @@
+---
+# The persistent volume is a LUKS container. Its passphrase only exists in the vault: it is
+# sent to cryptsetup on stdin and never written to the instance, so the volume cannot be read
+# once the instance is destroyed, and is not unlocked automatically after a reboot.
+- name: Check that the volume passphrase is defined in the vault
+  ansible.builtin.assert:
+    that: llm_volume_passphrase | default('') | length >= 32
+    fail_msg: >-
+      Add vault_llm_volume_passphrase (32+ random characters, e.g. `openssl rand -hex 32`) with
+      `make vault-edit FILE=ansible/group_vars/all/vault.yml`.
+    quiet: true
+  no_log: true
+
+- name: Install cryptsetup
+  ansible.builtin.apt:
+    name: cryptsetup
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# The disk serial is the volume ID: truncated to 20 characters on virtio-blk
+# (virtio-<id>), complete on virtio-scsi (scsi-0QEMU_QEMU_HARDDISK_<id>).
+- name: Wait for the volume to be attached
+  ansible.builtin.find:
+    paths: /dev/disk/by-id
+    patterns: "*{{ llm_volume_id[:20] }}*"
+    excludes: "*-part*"
+    file_type: link
+  register: storage_volume_links
+  until: storage_volume_links.matched > 0
+  retries: 24
+  delay: 5
+
+- name: Compute the stable device path of the persistent volume
+  ansible.builtin.set_fact:
+    storage_volume_device: "{{ storage_volume_links.files | map(attribute='path') | sort | first }}"
+
+- name: Read the current content type of the volume
+  ansible.builtin.command: blkid --probe --match-tag TYPE --output value {{ storage_volume_device }}
+  register: storage_volume_type
+  changed_when: false
+  failed_when: storage_volume_type.rc not in [0, 2]  # 2: blank device
+
+- name: Refuse to encrypt a volume that already holds clear-text data
+  ansible.builtin.assert:
+    that: storage_volume_type.stdout in ['', 'crypto_LUKS']
+    fail_msg: >-
+      {{ storage_volume_device }} contains a '{{ storage_volume_type.stdout }}' filesystem, not LUKS.
+      Recreate the volume (make storage-destroy CONFIRM=yes && make storage-apply) so it can be encrypted.
+    quiet: true
+
+- name: Create (blank volume) and open the LUKS container
+  community.crypto.luks_device:
+    device: "{{ storage_volume_device }}"
+    name: "{{ llm_data_luks_name }}"
+    state: opened
+    type: luks2
+    passphrase: "{{ llm_volume_passphrase }}"
+  no_log: true
+
+- name: Create the filesystem if the container is blank
+  community.general.filesystem:
+    dev: "/dev/mapper/{{ llm_data_luks_name }}"
+    fstype: ext4
+    opts: "-L {{ llm_data_label }}"
+
+- name: Check whether the volume is already mounted
+  ansible.builtin.command: findmnt --mountpoint {{ llm_data_mount }} --noheadings --output SOURCE
+  register: storage_findmnt
+  changed_when: false
+  failed_when: >-
+    storage_findmnt.rc not in [0, 1]
+    or (storage_findmnt.rc == 0 and storage_findmnt.stdout != '/dev/mapper/' ~ llm_data_luks_name)
+
+# While the volume is locked (after a reboot), Docker must not silently create the model
+# cache and certificates on the root disk: an immutable mount point makes it fail instead.
+- name: Make the mount point immutable while nothing is mounted on it
+  ansible.builtin.file:
+    path: "{{ llm_data_mount }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+    attributes: +i
+  when: storage_findmnt.rc == 1
+
+# Not in /etc/fstab: the passphrase is needed first, so Ansible mounts it on each run.
+# state: ephemeral remounts and reports a change every time: only mount when needed.
+- name: Mount the persistent volume
+  ansible.posix.mount:
+    path: "{{ llm_data_mount }}"
+    src: "/dev/mapper/{{ llm_data_luks_name }}"
+    fstype: ext4
+    opts: defaults
+    state: ephemeral
+  when: storage_findmnt.rc == 1
+
+- name: Create data directories
+  ansible.builtin.file:
+    path: "{{ llm_data_mount }}/{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - huggingface
+    - vllm-cache
+    - caddy
+
+# Docker keeps its images on the volume, so `make up` does not pull the vLLM image again.
+# Docker 29 stores images through containerd by default (/var/lib/containerd, outside
+# data-root): the classic overlay2 store keeps everything under data-root.
+- name: Read the Docker daemon configuration (written by the nvidia role)
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: storage_docker_daemon_json
+
+# Same canonical format as the nvidia role, so neither role rewrites the other's file.
+- name: Store Docker data on the persistent volume
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: "{{ storage_docker_daemon | to_nice_json(indent=2) }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  vars:
+    storage_docker_daemon: >-
+      {{ storage_docker_daemon_json.content | b64decode | from_json
+         | combine({'data-root': llm_data_mount ~ '/docker',
+                    'features': {'containerd-snapshotter': false}}, recursive=true) }}
+  register: storage_docker_config
+
+- name: Restart Docker on its new data root
+  ansible.builtin.service:
+    name: docker
+    state: restarted
+  when: storage_docker_config is changed
+
+# After a reboot Docker cannot start until the volume is unlocked: start it now.
+- name: Ensure Docker is running
+  ansible.builtin.service:
+    name: docker
+    state: started

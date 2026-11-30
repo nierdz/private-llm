@@ -1,0 +1,29 @@
+---
+# Flags required by coding agents (tool calling) are fixed here on purpose:
+# - qwen3 reasoning parser separates thinking from the answer;
+# - qwen3_coder parses Qwen3.x tool calls, as in the official vLLM recipe
+#   (the wrong parser silently returns raw <tool_call> text and breaks agents);
+# - --enable-auto-tool-choice lets the model decide when to call tools.
+vllm_base_args:
+  - --host
+  - 0.0.0.0
+  - --port
+  - "8000"
+  - --served-model-name
+  - "{{ vllm_served_model_name }}"
+  - --max-model-len
+  - "{{ vllm_max_model_len }}"
+  - --kv-cache-dtype
+  - "{{ vllm_kv_cache_dtype }}"
+  - --max-num-seqs
+  - "{{ vllm_max_num_seqs }}"
+  - --max-num-batched-tokens
+  - "{{ vllm_max_num_batched_tokens }}"
+  - --tensor-parallel-size
+  - "{{ vllm_tensor_parallel_size_effective | string }}"
+  - --enable-prefix-caching
+  - --reasoning-parser
+  - qwen3
+  - --tool-call-parser
+  - qwen3_coder
+  - --enable-auto-tool-choice

@@ -1,0 +1,71 @@
+---
+# --- Connection ---------------------------------------------------------------
+ansible_user: ubuntu
+
+# --- Public endpoint ----------------------------------------------------------
+# llm_domain is injected by the Makefile from DNS_SUBDOMAIN and DNS_ZONE.
+llm_acme_email: ""  # Optional: contact address for Let's Encrypt expiry notices.
+
+# --- Persistent volume --------------------------------------------------------
+# llm_volume_id is injected by the Makefile from the Terraform output.
+# The volume is LUKS-encrypted with vault_llm_volume_passphrase and opened by Ansible
+# on each run (never at boot): after a reboot of the instance, run `make ansible-run`.
+llm_data_mount: /mnt/llm-data
+llm_data_label: llm-data
+llm_data_luks_name: llm-data
+
+# --- NVIDIA -------------------------------------------------------------------
+# vLLM images are built with CUDA 13.0 since v0.33: driver branch 580 or newer.
+# Server branch with the open kernel modules (NVIDIA's default for Turing and newer GPUs,
+# L4 included). Ubuntu turns superseded branches into transitional packages (615 installs
+# 620): pick a branch that is not one. Fallback: 580 (LTS branch).
+# Check with: apt-cache policy linux-modules-nvidia-<branch>-server-open-generic
+nvidia_driver_branch: "620"
+# https://github.com/NVIDIA/nvidia-container-toolkit/releases (Debian package revision included)
+nvidia_container_toolkit_version: 1.20.2-1
+
+# --- vLLM ---------------------------------------------------------------------
+# vllm_served_model_name must stay a literal: `make client-env` reads it from this file.
+vllm_image: vllm/vllm-openai
+vllm_version: v0.34.0
+vllm_model: Qwen/Qwen3.8-27B-FP8
+vllm_served_model_name: qwen3.8-27b
+# 2xL4 with MTP and 8192 batched tokens: about 2.7 GiB of KV cache per GPU, enough for
+# ~140k tokens (vLLM v0.34.0). 262144 needs 4.64 GiB and fails at startup.
+vllm_max_model_len: 131072
+vllm_kv_cache_dtype: fp8_e4m3
+vllm_max_num_seqs: 4
+# Tokens processed per scheduler step (vLLM default: 8192). Higher values speed up the
+# prefill of long agent prompts, but the activation memory they reserve is taken from
+# the KV cache: on 2xL4, 16384 left only 0.65 GiB of KV cache per GPU.
+vllm_max_num_batched_tokens: 8192
+# Number of GPUs the model is split across. "auto" uses every GPU of the instance,
+# so the same settings work on single and multi-GPU flavors.
+vllm_tensor_parallel_size: auto
+vllm_port: 8000
+# Qwen3.x checkpoints are multimodal: skip the vision encoder (text-only coding use)
+# and give its GPU memory to the KV cache. Set to false to accept image inputs.
+vllm_language_model_only: true
+# Speculative decoding with the MTP draft head shipped in the checkpoint ({} disables it).
+# num_speculative_tokens is mandatory on this checkpoint, startup fails without it.
+# Check that drafts are accepted: vllm:spec_decode_num_accepted_tokens_total on /metrics
+# must grow (do not judge from throughput). Fallback drafter (vLLM >= 0.28.0):
+#   {method: dflash, model: incoai/Qwen3.8-27B-DFlash2, num_speculative_tokens: 7}
+vllm_speculative_config:
+  method: mtp
+  num_speculative_tokens: 3
+# Extra command line flags.
+# prefetch reads the safetensors shards into the page cache ahead of the workers. On the
+# CEPH_1_perf1 volume (200 MB/s cap), weight loading went from 340 s (default mmap,
+# ~87 MiB/s) to 138 s, at the volume's cap.
+vllm_extra_args:
+  - --safetensors-load-strategy
+  - prefetch
+
+# --- Caddy --------------------------------------------------------------------
+caddy_version: 2.11.9
+
+# --- Secrets (defined in the vault-encrypted vault.yml) -----------------------
+vllm_api_key: "{{ vault_vllm_api_key }}"
+llm_volume_passphrase: "{{ vault_llm_volume_passphrase }}"
+vllm_hf_token: "{{ vault_hf_token | default('') }}"

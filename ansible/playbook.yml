@@ -1,0 +1,28 @@
+---
+- name: Deploy the private LLM stack
+  hosts: all
+  become: true
+  gather_facts: false
+
+  pre_tasks:
+    - name: Wait for the new instance to accept SSH connections
+      ansible.builtin.wait_for_connection:
+        timeout: 600
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+  roles:
+    - role: common
+      tags: [common]
+    - role: docker
+      tags: [docker]
+    - role: nvidia
+      tags: [nvidia]
+    # After nvidia, whose reboot would lock the encrypted volume again.
+    - role: storage
+      tags: [storage]
+    - role: vllm
+      tags: [vllm]
+    - role: caddy
+      tags: [caddy]

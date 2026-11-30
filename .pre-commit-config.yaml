@@ -1,0 +1,68 @@
+---
+# `pre-commit install` sets up both git hooks; hooks without `stages` only run on commit.
+default_install_hook_types: [pre-commit, pre-push]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: check-added-large-files
+      - id: check-case-conflict
+      - id: check-executables-have-shebangs
+      - id: check-merge-conflict
+      - id: check-symlinks
+      - id: debug-statements
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: requirements-txt-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/adrienverge/yamllint
+    rev: v1.38.0
+    hooks:
+      - id: yamllint
+        args: ["--config-file", ".yamllint.yml"]
+
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.109.5
+    hooks:
+      - id: terraform_fmt
+
+  - repo: local
+    hooks:
+      - id: shellcheck
+        name: shellcheck
+        language: docker_image
+        entry: koalaman/shellcheck:v0.11.0
+        types: [shell]
+      - id: shfmt
+        name: shfmt
+        language: docker_image
+        entry: mvdan/shfmt:v3.15.0 -d -i 2 -ci
+        types: [shell]
+      - id: vault-encrypted
+        name: secrets must be ansible-vault encrypted
+        language: script
+        entry: scripts/check-vault-encrypted.sh
+        files: ^(secrets/[^/]+|ansible/group_vars/.*/vault\.yml)$
+        exclude: \.example$
+      - id: example-placeholders
+        name: templates must not contain real secrets
+        language: script
+        entry: scripts/check-example-placeholders.sh
+        files: \.example$
+      # Secret scanners: staged changes on commit, then the whole history before a push
+      # (cheap on a small repository, and robust to amends and force pushes).
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        language: docker_image
+        entry: zricethezav/gitleaks:v8.30.1 git --pre-commit --staged --redact --verbose
+        pass_filenames: false
+      - id: gitleaks-history
+        name: gitleaks (whole history)
+        language: docker_image
+        entry: zricethezav/gitleaks:v8.30.1 git --redact --verbose
+        pass_filenames: false
+        always_run: true
+        stages: [pre-push, manual]

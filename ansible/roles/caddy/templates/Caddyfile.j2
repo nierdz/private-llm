@@ -1,0 +1,16 @@
+{
+{% if llm_acme_email %}
+	email {{ llm_acme_email }}
+{% endif %}
+}
+
+{{ llm_domain }} {
+	reverse_proxy 127.0.0.1:{{ vllm_port }} {
+		# Stream tokens as they are generated (server-sent events).
+		flush_interval -1
+		transport http {
+			# Long prompts can take minutes to prefill before the first byte.
+			response_header_timeout 15m
+		}
+	}
+}

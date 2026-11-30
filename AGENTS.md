@@ -1,0 +1,121 @@
+# AGENTS.md
+
+Guidance for AI coding agents working in this repository.
+Human documentation lives in [README.md](README.md) and [docs/](docs/).
+
+## Project overview
+
+Disposable private LLM: Terraform creates a 2× NVIDIA L4 GPU instance on the Infomaniak Public
+Cloud (OpenStack) and a DNS record at OVHcloud, Ansible deploys vLLM (Qwen3.8-27B-FP8) behind Caddy (TLS), and
+any coding agent talks to it through the OpenAI- or Anthropic-compatible API. The instance is created with `make up`
+and destroyed with `make down`; a separate persistent volume keeps the model weights and
+TLS certificates. This setup is intentionally designed for a single user.
+
+## Repository layout
+
+| Path | Purpose |
+| ---- | ------- |
+| `Makefile` | Single entry point for every workflow (`make help`) |
+| `terraform/storage/` | Persistent block volume. Rarely applied, almost never destroyed |
+| `terraform/compute/` | GPU instance, keypair, security group, OVHcloud DNS A record. Created/destroyed often |
+| `ansible/playbook.yml` | Provisioning: roles `common`, `storage`, `docker`, `nvidia`, `vllm`, `caddy` |
+| `ansible/group_vars/all/main.yml` | All tunables (model, context length, versions) |
+| `ansible/roles/vllm/vars/main.yml` | vLLM flags required for tool calling (parsers). Do not move to group_vars |
+| `scripts/bin/openstack` | OpenStack CLI wrapper decrypting `secrets/terraform.env` for each call (put in `PATH` by `.envrc`) |
+| `scripts/openstack-shell.sh` | `make os-shell`: sub-shell holding only an OpenStack token, revoked on exit |
+| `scripts/close-volume.sh` | Run over SSH by `make destroy`: stops Docker, unmounts and closes the LUKS volume |
+| `scripts/client_env.py` | Prints the client environment variables (`make client-env`) |
+| `scripts/check-vault-encrypted.sh` | pre-commit guard against clear-text secrets |
+| `secrets/` | Vault-encrypted env files (only `*.example` are clear text) |
+| `docs/infomaniak-setup.md` | One-off Infomaniak and OVHcloud (DNS) setup |
+
+## Commands
+
+```bash
+make install    # venv (pyenv), pip packages, Galaxy collections, pre-commit hooks
+make lint       # pre-commit on all files + ansible-lint
+make tf-fmt     # terraform fmt -recursive
+make help       # list every target
+```
+
+Validation that is safe to run at any time (no cloud access, no cost):
+
+```bash
+make lint
+terraform -chdir=terraform/compute init -backend=false && terraform -chdir=terraform/compute validate
+terraform -chdir=terraform/storage init -backend=false && terraform -chdir=terraform/storage validate
+```
+
+## Safety rules for agents
+
+These targets cost money or destroy data. **Never run them without explicit approval from the
+user in the current conversation**:
+
+- `make up`, `make apply`, `make ansible-run`: create or modify billed GPU resources.
+- `make down`, `make destroy`: destroy the instance (cheap to recreate, but interrupts the user).
+- `make storage-apply`, `make storage-destroy`: the latter deletes the downloaded model weights.
+- Any raw `terraform apply|destroy|import`, mutating `openstack` command or OVH API call.
+
+A stopped instance may still be billed: the only reliable way to stop paying is to destroy it.
+
+Git:
+
+- Never commit, push or create a branch unless the user explicitly asks for it. Even then,
+  ask for confirmation before running the command.
+
+Secrets:
+
+- Never print, decrypt to disk, or paste secrets into the conversation: no `ansible-vault view`,
+  `make client-env` or `cat` of decrypted content unless the user asks for it.
+- The vault password lives in KeePassXC and can only be read from an interactive terminal: agents
+  cannot decrypt secrets, by design. Do not work around it (no password file, no asking the user to
+  paste a password or a decrypted secret); ask the user to run the command themselves instead.
+  This includes `openstack` (the `scripts/bin/openstack` wrapper) and the `os-shell`, `check-auth`,
+  `instance-status` and `gpu-flavors` targets.
+- If `PRIVATE_LLM_OS_SHELL` is set in your environment, you were started from `make os-shell` and hold
+  an OpenStack token: tell the user, and do not use it.
+- Never export the OpenStack credentials in `.envrc`: agents started from that shell would inherit them.
+- Never commit `.envrc.local`, a clear-text `secrets/*` file, `*.tfstate` or `.known_hosts`.
+- New secrets go in an ansible-vault encrypted file, with a clear-text `*.example` template next to it.
+
+## Conventions
+
+- Everything in English: code, comments, docs, commit messages.
+- Pin every external version (Docker images, Terraform providers, pre-commit hooks, Galaxy
+  collections). No `latest` or floating major tags.
+- Every parameter is overridable from the environment through the Makefile (`VAR ?= default`),
+  and passed to Terraform as `TF_VAR_*` or to Ansible as `--extra-vars`.
+- Each value has a single source of truth. Example: the served model name is
+  `vllm_served_model_name` in `group_vars/all/main.yml`, read by `client_env.py`; keep it a literal.
+- Ansible: fully qualified module names, idempotent tasks (`changed_when` on commands), registered
+  variables prefixed with the role name, `no_log: true` on tasks handling secrets.
+- Formatting: `.editorconfig` (2 spaces, tabs in Makefile, 4 spaces in Python), yamllint,
+  `terraform fmt`, shellcheck and shfmt (`-i 2 -ci`).
+
+## Gotchas
+
+- `ANTHROPIC_BASE_URL` must **not** end with `/v1` (clients append `/v1/messages`), whereas
+  `OPENAI_BASE_URL` must end with `/v1`.
+- The vLLM tool-call and reasoning parsers must match the model family. A wrong tool parser does
+  not fail loudly: tool calls come back as raw text and agents stop working.
+- The default flavor, image regex and volume type are educated guesses until the GPU flavors are
+  enabled on the project: check them with `openstack flavor list --all`, `openstack image list --public`
+  and `openstack volume type list` (run by the user).
+- The volume is LUKS-encrypted and opened by Ansible only (no crypttab, no key on the instance):
+  never add a key file or an auto-unlock, and keep the `storage` role after `nvidia`, whose reboot
+  locks the volume again. A volume holding a clear-text filesystem is refused, not reformatted.
+- Docker's `data-root` is on the encrypted volume (set by the `storage` role), with the containerd
+  image store disabled: Docker 29 would otherwise keep images in `/var/lib/containerd`, on the root
+  disk. The `docker` role therefore only enables Docker; the `storage` role starts it.
+- SSH host keys go to the project's `.known_hosts` (trust on first use with
+  `StrictHostKeyChecking=accept-new`), deleted by `make destroy`: floating IPs get reused.
+- Ansible finds the volume in `/dev/disk/by-id` by its serial, the volume ID. Infomaniak attaches
+  volumes with virtio-scsi (`scsi-0QEMU_QEMU_HARDDISK_<full ID>`); virtio-blk would truncate it to
+  20 characters (`virtio-<ID[:20]>`), so the lookup matches on the first 20 characters only.
+- `make up` creates the DNS record and `make down` deletes it; resolvers may cache the missing
+  record for a while after a `make down`.
+- Caddy needs port 80 open to the internet for the Let's Encrypt HTTP challenge.
+- Terraform state is local (gitignored). Losing it means `make down` can no longer find the
+  instance: delete it from the Infomaniak Manager (instance, keypair, security group) and the OVHcloud DNS zone.
+- `SSH_ALLOWED_CIDRS=auto` (default) resolves your public IPv4 at plan/apply time. If your IP
+  changes, re-run `make apply` before `make ssh` or `make ansible-run`.

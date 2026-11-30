@@ -1,0 +1,22 @@
+# Python / tooling
+venv/
+__pycache__/
+.direnv/
+.envrc.local
+
+# Ansible
+ansible/vendor/
+*.retry
+
+# Terraform (state may contain infrastructure details)
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+
+# Ephemeral SSH host keys of throwaway instances
+.known_hosts

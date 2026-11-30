@@ -1,0 +1,33 @@
+---
+- name: Render the Caddyfile
+  ansible.builtin.template:
+    src: Caddyfile.j2
+    dest: "{{ llm_data_mount }}/caddy/Caddyfile"
+    owner: root
+    group: root
+    mode: "0644"
+  register: caddy_caddyfile
+
+- name: Run Caddy as TLS-terminating reverse proxy in front of vLLM
+  community.docker.docker_container:
+    name: caddy
+    image: "caddy:{{ caddy_version }}"
+    state: started
+    restart_policy: unless-stopped
+    network_mode: host
+    volumes:
+      - "{{ llm_data_mount }}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro"
+      # Certificates live on the persistent volume to stay under the Let's Encrypt
+      # rate limits when the instance is recreated often.
+      - "{{ llm_data_mount }}/caddy/data:/data"
+    restart: "{{ caddy_caddyfile is changed }}"
+
+- name: Wait for the public HTTPS endpoint to answer (certificate issuance)
+  ansible.builtin.uri:
+    url: "https://{{ llm_domain }}/health"
+    status_code: 200
+  register: caddy_public_health
+  until: caddy_public_health.status == 200
+  retries: 30
+  delay: 10
+  changed_when: false

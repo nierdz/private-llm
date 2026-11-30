@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# OpenStack CLI with the credentials of the vault-encrypted secrets/terraform.env.
+#
+# .envrc puts this directory first in PATH, so `openstack ...` works from the repository.
+# The credentials are decrypted for each call and only live in the environment of this
+# process: they never end up in your shell, nor in the agents started from it.
+set -euo pipefail
+
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+# Inside `make os-shell` the environment already holds a Keystone token.
+if [[ -n "${PRIVATE_LLM_OS_SHELL:-}" ]]; then
+  exec "${repo}/venv/bin/openstack" "$@"
+fi
+export ANSIBLE_VAULT_PASSWORD_FILE="${ANSIBLE_VAULT_PASSWORD_FILE:-${repo}/scripts/vault-pass-keepassxc.sh}"
+
+secrets="$("${repo}/venv/bin/ansible-vault" view "${repo}/secrets/terraform.env")"
+set -a
+# shellcheck source=/dev/null
+source <(printf '%s\n' "${secrets}")
+set +a
+unset secrets
+
+exec "${repo}/venv/bin/openstack" "$@"

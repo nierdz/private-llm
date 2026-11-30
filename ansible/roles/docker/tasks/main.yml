@@ -1,0 +1,16 @@
+---
+- name: Install Docker and the Python Docker SDK used by Ansible
+  ansible.builtin.apt:
+    name:
+      - docker.io
+      - python3-docker
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+# Not started here: Docker keeps its data on the encrypted volume, so after a reboot it
+# cannot start before the storage role unlocks it (the package starts it on install).
+- name: Ensure Docker is enabled at boot
+  ansible.builtin.service:
+    name: docker
+    enabled: true
