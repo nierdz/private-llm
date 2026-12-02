@@ -4,7 +4,7 @@ extends: default
 ignore: |
   venv/
   ansible/vendor/
-  ansible/group_vars/all/vault.yml
+  ansible/vars/vault.yml
 
 rules:
   line-length:

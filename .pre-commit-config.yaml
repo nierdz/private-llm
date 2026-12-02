@@ -31,6 +31,14 @@ repos:
 
   - repo: local
     hooks:
+      - id: packer-fmt
+        name: packer fmt
+        language: system
+        entry: packer fmt -check -diff
+        files: \.pkr\.hcl$
+
+  - repo: local
+    hooks:
       - id: shellcheck
         name: shellcheck
         language: docker_image
@@ -45,7 +53,7 @@ repos:
         name: secrets must be ansible-vault encrypted
         language: script
         entry: scripts/check-vault-encrypted.sh
-        files: ^(secrets/[^/]+|ansible/group_vars/.*/vault\.yml)$
+        files: ^(secrets/[^/]+|ansible/vars/vault\.yml)$
         exclude: \.example$
       - id: example-placeholders
         name: templates must not contain real secrets

@@ -1,6 +1,6 @@
 data "openstack_images_image_v2" "base" {
   name_regex  = var.image_name_regex
-  visibility  = "public"
+  visibility  = var.image_visibility
   most_recent = true
 }
 

@@ -1,6 +1,6 @@
 ---
 # Template only: `make vault-init` creates the encrypted vault.yml next to this
-# file with a random API key. Edit it with `make vault-edit FILE=ansible/group_vars/all/vault.yml`.
+# file with a random API key. Edit it with `make vault-edit FILE=ansible/vars/vault.yml`.
 vault_vllm_api_key: changeme
 vault_hf_token: ""  # Optional: only needed for gated or private Hugging Face models.
 # LUKS passphrase of the persistent volume. Losing it means losing the volume content

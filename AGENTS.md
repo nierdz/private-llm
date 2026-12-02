@@ -17,9 +17,12 @@ TLS certificates. This setup is intentionally designed for a single user.
 | ---- | ------- |
 | `Makefile` | Single entry point for every workflow (`make help`) |
 | `terraform/storage/` | Persistent block volume. Rarely applied, almost never destroyed |
+| `packer/` | Custom instance image (`make image`): runs `ansible/image.yml` on a CPU instance |
 | `terraform/compute/` | GPU instance, keypair, security group, OVHcloud DNS A record. Created/destroyed often |
+| `ansible/image.yml` | Image build: roles `common`, `docker`, `nvidia` with `image_build: true`, then identity cleanup |
 | `ansible/playbook.yml` | Provisioning: roles `common`, `storage`, `docker`, `nvidia`, `vllm`, `caddy` |
 | `ansible/group_vars/all/main.yml` | All tunables (model, context length, versions) |
+| `ansible/vars/vault.yml` | Ansible secrets (vault-encrypted), loaded by `playbook.yml` only (`vars_files`) |
 | `ansible/roles/vllm/vars/main.yml` | vLLM flags required for tool calling (parsers). Do not move to group_vars |
 | `scripts/bin/openstack` | OpenStack CLI wrapper decrypting `secrets/terraform.env` for each call (put in `PATH` by `.envrc`) |
 | `scripts/openstack-shell.sh` | `make os-shell`: sub-shell holding only an OpenStack token, revoked on exit |
@@ -44,6 +47,7 @@ Validation that is safe to run at any time (no cloud access, no cost):
 make lint
 terraform -chdir=terraform/compute init -backend=false && terraform -chdir=terraform/compute validate
 terraform -chdir=terraform/storage init -backend=false && terraform -chdir=terraform/storage validate
+packer validate -syntax-only packer/
 ```
 
 ## Safety rules for agents
@@ -52,6 +56,7 @@ These targets cost money or destroy data. **Never run them without explicit appr
 user in the current conversation**:
 
 - `make up`, `make apply`, `make ansible-run`: create or modify billed GPU resources.
+- `make image`: creates a billed build instance, a security group and a stored image.
 - `make down`, `make destroy`: destroy the instance (cheap to recreate, but interrupts the user).
 - `make storage-apply`, `make storage-destroy`: the latter deletes the downloaded model weights.
 - Any raw `terraform apply|destroy|import`, mutating `openstack` command or OVH API call.
@@ -90,10 +95,20 @@ Secrets:
 - Ansible: fully qualified module names, idempotent tasks (`changed_when` on commands), registered
   variables prefixed with the role name, `no_log: true` on tasks handling secrets.
 - Formatting: `.editorconfig` (2 spaces, tabs in Makefile, 4 spaces in Python), yamllint,
-  `terraform fmt`, shellcheck and shfmt (`-i 2 -ci`).
+  `terraform fmt`, `packer fmt`, shellcheck and shfmt (`-i 2 -ci`).
 
 ## Gotchas
 
+- The instance boots the custom image built by `make image` (`IMAGE`/`IMAGE_VISIBILITY`):
+  `image_build: true` (only in `ansible/image.yml`) skips everything needing a GPU or the volume
+  (GPU check, reboot, starting Docker). After changing the NVIDIA or Docker settings, rebuild the
+  image: `playbook.yml` would otherwise install the new packages on every `make up`.
+- Never move `ansible/vars/vault.yml` to `group_vars`: `ansible/image.yml` runs under Packer,
+  with no terminal for the KeePassXC prompt, and must not load the vault.
+- `make image` boots the build instance from a Cinder volume, uploaded as a sparse qcow2 image
+  (`use_blockstorage_volume`): a local-disk snapshot is a raw image of the whole disk, slow to
+  copy on each boot. `image.yml` ends with `fstrim` so freed blocks are not uploaded. The image
+  keeps `hw_scsi_model=virtio-scsi`, which the volume lookup by serial depends on.
 - `ANTHROPIC_BASE_URL` must **not** end with `/v1` (clients append `/v1/messages`), whereas
   `OPENAI_BASE_URL` must end with `/v1`.
 - The vLLM tool-call and reasoning parsers must match the model family. A wrong tool parser does

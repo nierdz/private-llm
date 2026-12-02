@@ -11,9 +11,15 @@ variable "flavor_name" {
 }
 
 variable "image_name_regex" {
-  description = "Regex matching the base image name; the most recent match wins. Must be an Ubuntu image using the 'ubuntu' login user."
+  description = "Regex matching the base image name; the most recent match wins. Must be an Ubuntu image using the 'ubuntu' login user: the custom image built by `make image`, or a stock Ubuntu image (with image_visibility = public)."
   type        = string
-  default     = "^Ubuntu 26\\.04 LTS"
+  default     = "^private-llm-ubuntu-26\\.04-"
+}
+
+variable "image_visibility" {
+  description = "Visibility of the base image: private for the custom image built by `make image`, public for a stock Ubuntu image."
+  type        = string
+  default     = "private"
 }
 
 variable "volume_name" {

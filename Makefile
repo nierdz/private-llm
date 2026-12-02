@@ -1,5 +1,5 @@
-SHELL := /usr/bin/env bash
-.SHELLFLAGS := -eu -o pipefail -c
+# Flags in SHELL, not in .SHELLFLAGS: the GNU Make 3.81 of macOS ignores .SHELLFLAGS.
+SHELL := /usr/bin/env bash -eu -o pipefail
 .DEFAULT_GOAL := help
 
 # ---------------------------------------------------------------------------
@@ -10,6 +10,7 @@ VIRTUALENV_DIR := $(MAIN_DIR)/venv
 ANSIBLE_DIR := $(MAIN_DIR)/ansible
 STORAGE_DIR := $(MAIN_DIR)/terraform/storage
 COMPUTE_DIR := $(MAIN_DIR)/terraform/compute
+PACKER_DIR := $(MAIN_DIR)/packer
 SECRETS_DIR := $(MAIN_DIR)/secrets
 
 export PATH := $(VIRTUALENV_DIR)/bin:$(PATH)
@@ -20,11 +21,22 @@ export PATH := $(VIRTUALENV_DIR)/bin:$(PATH)
 # ---------------------------------------------------------------------------
 PYTHON_VERSION ?= $(shell cat $(MAIN_DIR)/.python-version)
 TERRAFORM ?= terraform
+PACKER ?= packer
 
 # The OpenStack region and auth URL come from secrets/terraform.env (OS_REGION_NAME, OS_AUTH_URL).
 # 2x L4 (48 GB VRAM), 16 vCPU, 32 GB RAM, 80 GB local disk (room for the vLLM image).
 FLAVOR ?= nvl4-2-a16-ram32-disk80-perf2
-IMAGE ?= ^Ubuntu 26\.04 LTS
+# Custom image built by `make image` (driver, Docker and toolkit preinstalled); the most
+# recent one wins. Stock Ubuntu instead: IMAGE='^Ubuntu 26\.04 LTS' IMAGE_VISIBILITY=public
+IMAGE_NAME_PREFIX ?= private-llm-ubuntu-26.04
+IMAGE ?= ^$(subst .,\.,$(IMAGE_NAME_PREFIX))-
+IMAGE_VISIBILITY ?= private
+# `make image`: public Ubuntu image to start from, and a small CPU flavor (installing the
+# prebuilt NVIDIA modules needs no GPU). The build instance boots from a volume.
+BASE_IMAGE ?= Ubuntu 26.04 LTS Resolute Raccoon
+IMAGE_BUILD_FLAVOR ?= a2-ram4-disk20-perf1
+# Infomaniak network giving instances a public IPv4 directly.
+EXTERNAL_NETWORK ?= ext-net1
 VOLUME_SIZE ?= 150
 # CEPH_1_perf2: 400 MB/s and 1000 IOPS, twice CEPH_1_perf1 (the project default).
 # Weight loading is bound by the volume throughput. Empty: the project default.
@@ -49,7 +61,7 @@ export ANSIBLE_VAULT_PASSWORD_FILE ?= $(MAIN_DIR)/scripts/vault-pass-keepassxc.s
 export KEEPASSXC_VAULT_ENTRY ?= private-llm-ansible-vault
 export KEEPASSXC_CLI_ARGS ?=
 TF_SECRETS_FILE ?= $(SECRETS_DIR)/terraform.env
-ANSIBLE_VAULT_FILE ?= $(ANSIBLE_DIR)/group_vars/all/vault.yml
+ANSIBLE_VAULT_FILE ?= $(ANSIBLE_DIR)/vars/vault.yml
 
 LLM_DOMAIN := $(DNS_SUBDOMAIN).$(DNS_ZONE)
 KNOWN_HOSTS := $(MAIN_DIR)/.known_hosts
@@ -58,6 +70,8 @@ KNOWN_HOSTS := $(MAIN_DIR)/.known_hosts
 export TF_VAR_instance_name := $(INSTANCE_NAME)
 export TF_VAR_flavor_name := $(FLAVOR)
 export TF_VAR_image_name_regex := $(IMAGE)
+export TF_VAR_image_visibility := $(IMAGE_VISIBILITY)
+export TF_VAR_external_network_name := $(EXTERNAL_NETWORK)
 export TF_VAR_volume_size_gb := $(VOLUME_SIZE)
 export TF_VAR_volume_type := $(VOLUME_TYPE)
 export TF_VAR_dns_zone := $(DNS_ZONE)
@@ -65,8 +79,10 @@ export TF_VAR_dns_subdomain := $(DNS_SUBDOMAIN)
 export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
 export TF_VAR_https_allowed_cidrs := $(HTTPS_ALLOWED_CIDRS)
 
-# Load the vault-encrypted Terraform credentials into the environment.
-LOAD_SECRETS = set -a; source <(ansible-vault view $(TF_SECRETS_FILE)); set +a
+# Load the vault-encrypted Terraform credentials into the environment. The token of
+# `make os-shell` is dropped first: mixed with a password, the OpenStack client fails
+# ("Token.__init__() got an unexpected keyword argument 'user_domain_name'").
+LOAD_SECRETS = unset OS_AUTH_TYPE OS_TOKEN; set -a; source <(ansible-vault view $(TF_SECRETS_FILE)); set +a
 # OpenStack CLI wrapper loading the same credentials on each call (see scripts/bin/openstack).
 OPENSTACK := $(MAIN_DIR)/scripts/bin/openstack
 # Export TF_VAR_ssh_allowed_cidrs, resolving SSH_ALLOWED_CIDRS=auto to our public IPv4.
@@ -217,6 +233,35 @@ destroy: init ## Destroy the GPU instance and DNS record (volume is kept)
 	fi
 	@$(call tf_compute,destroy)
 	@rm -f $(KNOWN_HOSTS)
+
+# ---------------------------------------------------------------------------
+# Custom image (Packer)
+# ---------------------------------------------------------------------------
+# A temporary security group lets Packer and Ansible reach the build instance over SSH from
+# this machine only; it is deleted when the build ends, failed or not. The OpenStack client
+# of the venv is called directly: the credentials are already loaded in this shell.
+# ansible/image.yml needs no secret: the vault password file is unset, otherwise Ansible
+# would run the KeePassXC prompt, which has no terminal under Packer.
+.PHONY: image
+image: $(ANSIBLE_DIR)/vendor ## Build the custom image (NVIDIA driver, Docker, toolkit) with Packer
+	@$(LOAD_SECRETS); \
+	unset ANSIBLE_VAULT_PASSWORD_FILE; \
+	os="$(VIRTUALENV_DIR)/bin/openstack"; \
+	public_ip="$$(curl -4 --fail --silent --show-error $(PUBLIC_IP_URL))"; \
+	network_id="$$("$$os" network show --format value --column id $(EXTERNAL_NETWORK))"; \
+	sg="$(INSTANCE_NAME)-packer-$$(date +%s)"; \
+	"$$os" security group create --description "Temporary: SSH to a Packer build" "$$sg" >/dev/null; \
+	trap '"$$os" security group delete "$$sg" || echo "WARNING: delete security group $$sg by hand"' EXIT; \
+	"$$os" security group rule create --ingress --protocol tcp --dst-port 22 \
+		--remote-ip "$$public_ip/32" "$$sg" >/dev/null; \
+	$(PACKER) init $(PACKER_DIR); \
+	$(PACKER) build \
+		-var image_name_prefix='$(IMAGE_NAME_PREFIX)' \
+		-var base_image_name='$(BASE_IMAGE)' \
+		-var flavor='$(IMAGE_BUILD_FLAVOR)' \
+		-var network_id="$$network_id" \
+		-var security_group="$$sg" \
+		$(PACKER_DIR)
 
 # ---------------------------------------------------------------------------
 # Provisioning

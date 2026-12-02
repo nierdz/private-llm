@@ -29,6 +29,7 @@ A stopped instance keeps its resources reserved and may still be billed: always 
 - `pyenv` (with its build dependencies), `make`, `openssl`, `curl`
 - [KeePassXC](https://keepassxc.org/) with `keepassxc-cli`, and optionally `direnv`
 - `terraform` >= 1.6 or OpenTofu (`TERRAFORM=tofu make ...`)
+- `packer` >= 1.16 (`make image`)
 - An SSH key pair (default `~/.ssh/id_ed25519`)
 - An Infomaniak Public Cloud project with GPUs enabled by support, and OVHcloud API credentials
   for the DNS zone: see [docs/infomaniak-setup.md](docs/infomaniak-setup.md)
@@ -44,6 +45,7 @@ make vault-edit FILE=secrets/terraform.env     # fill in the Infomaniak openrc v
 make check-auth                                # check the OpenStack credentials
 make gpu-flavors                               # check that support has enabled the GPU flavors
 make storage-apply                             # one-off: create the persistent volume
+make image                                     # custom image: NVIDIA driver, Docker and toolkit preinstalled
 ```
 
 The ansible-vault password only exists in your KeePassXC database: keep a backup of it.
@@ -53,7 +55,7 @@ Every command that decrypts a secret asks for the KeePassXC database password on
 ## Daily usage
 
 ```bash
-make up                                        # instance + DNS + full deployment (~15 min, first model download included)
+make up                                        # instance + DNS + full deployment (from the custom image)
 eval "$(make client-env)"                      # export the client settings, then start your agent
 make down                                      # destroy instance and DNS record, keep the volume
 ```
@@ -70,6 +72,12 @@ supporting one of them can use the server. `make client-env` prints the variable
 Agents configured through a file instead of the environment need the same three values: base URL,
 API key (`vault_vllm_api_key`) and model name (`vllm_served_model_name`).
 
+`make image` builds a private image with Packer on a small CPU instance (a few cents), from
+which `make up` skips the NVIDIA driver download, its install and the reboot. Rebuild it after
+changing the NVIDIA or Docker settings, and from time to time for security updates; Terraform
+uses the most recent one. Old images are deleted by hand (`openstack image list --private`).
+To deploy from the stock Ubuntu image instead: `IMAGE='^Ubuntu 26\.04 LTS' IMAGE_VISIBILITY=public make up`.
+
 Parameters are read from the environment or the command line:
 
 ```bash
@@ -83,7 +91,12 @@ Run `make help` for all targets. Main parameters:
 | Variable            | Default       | Meaning                                    |
 | ------------------- | ------------- | ------------------------------------------ |
 | `FLAVOR`            | `nvl4-2-a16-ram32-disk80-perf2` | GPU flavor (`make gpu-flavors`); `disk0` root disks are too small |
-| `IMAGE`             | `^Ubuntu 26\.04 LTS` | Regex of the base image name (most recent match) |
+| `IMAGE_NAME_PREFIX` | `private-llm-ubuntu-26.04` | Name prefix of the images built by `make image` |
+| `IMAGE`             | `^private-llm-ubuntu-26\.04-` | Regex of the instance image name (most recent match) |
+| `IMAGE_VISIBILITY`  | `private`     | `public` to deploy from a stock image |
+| `BASE_IMAGE`        | `Ubuntu 26.04 LTS Resolute Raccoon` | Public image `make image` starts from |
+| `IMAGE_BUILD_FLAVOR` | `a2-ram4-disk20-perf1` | CPU flavor of the `make image` build instance |
+| `EXTERNAL_NETWORK`  | `ext-net1`    | Network giving instances a public IPv4 |
 | `VOLUME_SIZE`       | `150`         | Persistent volume size in GB               |
 | `VOLUME_TYPE`       | `CEPH_1_perf2` | Volume type (400 MB/s); empty = project default (`CEPH_1_perf1`, 200 MB/s) |
 | `INSTANCE_NAME`     | `private-llm` | Instance name (also prefixes keypair and security group) |

@@ -13,19 +13,24 @@
     cache_valid_time: 3600
   register: nvidia_driver
 
+# Not in the image build: the instance is snapshotted, and boots the new kernel afterwards.
 - name: Reboot to load the NVIDIA kernel modules
   ansible.builtin.reboot:
     reboot_timeout: 600
-  when: nvidia_driver is changed
+  when:
+    - nvidia_driver is changed
+    - not image_build
 
 - name: Check that the GPU is visible
   ansible.builtin.command: nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
   register: nvidia_smi
   changed_when: false
+  when: not image_build  # The image is built on a CPU flavor
 
 - name: Show the detected GPU
   ansible.builtin.debug:
     var: nvidia_smi.stdout_lines
+  when: not image_build
 
 - name: Add the NVIDIA container toolkit repository
   ansible.builtin.deb822_repository:
