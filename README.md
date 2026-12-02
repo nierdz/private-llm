@@ -57,6 +57,7 @@ Every command that decrypts a secret asks for the KeePassXC database password on
 ```bash
 make up                                        # instance + DNS + full deployment (from the custom image)
 eval "$(make client-env)"                      # export the client settings, then start your agent
+make metrics                                   # key vLLM metrics: cache, spec decode, latency
 make down                                      # destroy instance and DNS record, keep the volume
 ```
 

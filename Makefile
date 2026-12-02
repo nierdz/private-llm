@@ -305,6 +305,18 @@ logs: ## Follow the logs of a container (SERVICE=vllm|caddy)
 		ubuntu@"$$($(TERRAFORM) -chdir=$(COMPUTE_DIR) output -raw instance_ip)" \
 		"sudo docker logs -f $(SERVICE)"
 
+# Caddy refuses to forward /metrics, so it is read from the instance itself; the port
+# comes from group_vars (single source of truth, as in scripts/client_env.py).
+.PHONY: metrics
+metrics: ## Show the key vLLM metrics (KV cache, prefix cache, spec decode, latency)
+	ip="$$($(TERRAFORM) -chdir=$(COMPUTE_DIR) output -raw instance_ip)"; \
+	port="$$(python -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["vllm_port"])' \
+		$(ANSIBLE_DIR)/group_vars/all/main.yml)"; \
+	ssh -i $(SSH_KEY) -o UserKnownHostsFile=$(KNOWN_HOSTS) \
+		ubuntu@$$ip \
+		"curl --fail --silent --show-error http://127.0.0.1:$$port/metrics" | \
+		python $(MAIN_DIR)/scripts/vllm_metrics.py
+
 .PHONY: client-env
 client-env: ## Print the client environment: eval "$(make client-env)" (CLIENT_API=openai|anthropic|all)
 	@ansible-vault view $(ANSIBLE_VAULT_FILE) | \

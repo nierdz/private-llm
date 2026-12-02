@@ -28,6 +28,7 @@ TLS certificates. This setup is intentionally designed for a single user.
 | `scripts/openstack-shell.sh` | `make os-shell`: sub-shell holding only an OpenStack token, revoked on exit |
 | `scripts/close-volume.sh` | Run over SSH by `make destroy`: stops Docker, unmounts and closes the LUKS volume |
 | `scripts/client_env.py` | Prints the client environment variables (`make client-env`) and the Qwen Code settings (`make qwen-settings`) |
+| `scripts/vllm_metrics.py` | Summarizes vLLM /metrics (KV cache, prefix cache, spec decode, latency) for `make metrics` |
 | `scripts/check-vault-encrypted.sh` | pre-commit guard against clear-text secrets |
 | `secrets/` | Vault-encrypted env files (only `*.example` are clear text) |
 | `docs/infomaniak-setup.md` | One-off Infomaniak and OVHcloud (DNS) setup |
