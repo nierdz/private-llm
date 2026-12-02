@@ -14,6 +14,11 @@ llm_data_mount: /mnt/llm-data
 llm_data_label: llm-data
 llm_data_luks_name: llm-data
 
+# --- Image build ---------------------------------------------------------------
+# true only in ansible/image.yml (Packer, no GPU): skips the GPU check, the reboot and
+# starting Docker. Rebuild the image (make image) after changing the NVIDIA or Docker settings.
+image_build: false
+
 # --- NVIDIA -------------------------------------------------------------------
 # vLLM images are built with CUDA 13.0 since v0.33: driver branch 580 or newer.
 # Server branch with the open kernel modules (NVIDIA's default for Turing and newer GPUs,
@@ -65,7 +70,7 @@ vllm_extra_args:
 # --- Caddy --------------------------------------------------------------------
 caddy_version: 2.11.9
 
-# --- Secrets (defined in the vault-encrypted vault.yml) -----------------------
+# --- Secrets (ansible/vars/vault.yml, loaded by playbook.yml only) -----------
 vllm_api_key: "{{ vault_vllm_api_key }}"
 llm_volume_passphrase: "{{ vault_llm_volume_passphrase }}"
 vllm_hf_token: "{{ vault_hf_token | default('') }}"

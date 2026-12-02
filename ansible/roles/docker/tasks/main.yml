@@ -11,6 +11,22 @@
 # Not started here: Docker keeps its data on the encrypted volume, so after a reboot it
 # cannot start before the storage role unlocks it (the package starts it on install).
 - name: Ensure Docker is enabled at boot
-  ansible.builtin.service:
-    name: docker
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
     enabled: true
+  loop:
+    - docker.socket
+    - docker.service
+  when: not image_build
+
+# In the image, Docker stays off: on the first boot of an instance its data-root is not
+# on the volume yet. The deployment enables it above and the storage role starts it.
+- name: Keep Docker stopped and disabled in the image
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: stopped
+    enabled: false
+  loop:
+    - docker.socket
+    - docker.service
+  when: image_build

@@ -7,7 +7,7 @@
     that: llm_volume_passphrase | default('') | length >= 32
     fail_msg: >-
       Add vault_llm_volume_passphrase (32+ random characters, e.g. `openssl rand -hex 32`) with
-      `make vault-edit FILE=ansible/group_vars/all/vault.yml`.
+      `make vault-edit FILE=ansible/vars/vault.yml`.
     quiet: true
   no_log: true
 

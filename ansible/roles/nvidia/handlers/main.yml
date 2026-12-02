@@ -3,3 +3,4 @@
   ansible.builtin.service:
     name: docker
     state: restarted
+  when: not image_build  # Docker stays off in the image

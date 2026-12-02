@@ -3,6 +3,10 @@
   hosts: all
   become: true
   gather_facts: false
+  # Not in group_vars: ansible/image.yml (run by Packer, without a terminal for the
+  # KeePassXC prompt) needs no secret and must not load the vault.
+  vars_files:
+    - vars/vault.yml
 
   pre_tasks:
     - name: Wait for the new instance to accept SSH connections

@@ -1,0 +1,59 @@
+---
+# Run by Packer (make image) on a temporary CPU instance, then uploaded as the custom
+# image. playbook.yml runs the same roles again on each deployment: from this image they have
+# nothing left to do (no download, no reboot), and from a stock Ubuntu image they still work.
+- name: Build the private LLM instance image
+  hosts: all
+  become: true
+  gather_facts: false
+  vars:
+    image_build: true
+
+  pre_tasks:
+    # cloud-init may still be running apt on the first boot of the build instance.
+    - name: Wait for cloud-init to finish
+      ansible.builtin.command: cloud-init status --wait
+      changed_when: false
+
+    - name: Gather facts
+      ansible.builtin.setup:
+
+  roles:
+    - role: common
+    - role: docker
+    - role: nvidia
+
+  post_tasks:
+    - name: Remove the downloaded packages
+      ansible.builtin.apt:
+        clean: true
+
+    # The docker.io package starts Docker once on install; its data-root belongs on the volume.
+    - name: Remove the Docker data created on the root disk
+      ansible.builtin.file:
+        path: /var/lib/docker
+        state: absent
+
+    # Cinder uploads the volume as a sparse qcow2: discard the blocks freed above (package
+    # cache, Docker data) so they are not uploaded. Not fatal if the volume ignores discard.
+    - name: Discard the unused blocks of the root filesystem
+      ansible.builtin.command: fstrim --verbose /
+      register: image_fstrim
+      changed_when: true
+      failed_when: false
+
+    - name: Show the discarded space
+      ansible.builtin.debug:
+        msg: "{{ image_fstrim.stdout | default(image_fstrim.stderr) }}"
+
+    # Every instance must get its own SSH host keys, machine ID and authorized keys (cloud-init
+    # writes them again on first boot). Last task: sshd accepts no new connection afterwards.
+    - name: Remove the identity of the build instance
+      ansible.builtin.shell:
+        cmd: |
+          set -eu
+          cloud-init clean --logs --machine-id
+          rm -f /etc/ssh/ssh_host_*
+          truncate -s 0 /home/ubuntu/.ssh/authorized_keys
+        executable: /bin/bash
+      changed_when: true
