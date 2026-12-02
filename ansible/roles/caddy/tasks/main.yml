@@ -31,3 +31,12 @@
   retries: 30
   delay: 10
   changed_when: false
+
+# Guards the Caddyfile allow-list: this route runs chat completions without the API key.
+- name: Check that vLLM routes outside the API are not exposed
+  ansible.builtin.uri:
+    url: "https://{{ llm_domain }}/invocations"
+    method: POST
+    body_format: json
+    body: {}
+    status_code: 404

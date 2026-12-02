@@ -5,12 +5,21 @@
 }
 
 {{ llm_domain }} {
-	reverse_proxy 127.0.0.1:{{ vllm_port }} {
-		# Stream tokens as they are generated (server-sent events).
-		flush_interval -1
-		transport http {
-			# Long prompts can take minutes to prefill before the first byte.
-			response_header_timeout 15m
+	# vLLM's API key only guards paths under /v1, /v2, /inference and /cohere: /invocations
+	# (SageMaker) runs chat completions without it, and /metrics, /tokenize, /docs... are open.
+	# Allow-list: only the API and the health check reach vLLM.
+	@api path /v1/* /health
+	handle @api {
+		reverse_proxy 127.0.0.1:{{ vllm_port }} {
+			# Stream tokens as they are generated (server-sent events).
+			flush_interval -1
+			transport http {
+				# Long prompts can take minutes to prefill before the first byte.
+				response_header_timeout 15m
+			}
 		}
+	}
+	handle {
+		respond 404
 	}
 }
