@@ -22,7 +22,7 @@ TLS certificates. This setup is intentionally designed for a single user.
 | `ansible/image.yml` | Image build: roles `common`, `docker`, `nvidia` with `image_build: true`, then identity cleanup |
 | `ansible/playbook.yml` | Provisioning: roles `common`, `storage`, `docker`, `nvidia`, `vllm`, `caddy` |
 | `ansible/group_vars/all/main.yml` | All tunables (model, context length, versions) |
-| `ansible/vars/vault.yml` | Ansible secrets (vault-encrypted), loaded by `playbook.yml` only (`vars_files`) |
+| `ansible/vars/vault.yml` | Ansible secrets (vault-encrypted), loaded at run time by `playbook.yml` only (`include_vars`, so linting needs no password) |
 | `ansible/roles/vllm/vars/main.yml` | vLLM flags required for tool calling (parsers). Do not move to group_vars |
 | `scripts/bin/openstack` | OpenStack CLI wrapper decrypting `secrets/terraform.env` for each call (put in `PATH` by `.envrc`) |
 | `scripts/openstack-shell.sh` | `make os-shell`: sub-shell holding only an OpenStack token, revoked on exit |

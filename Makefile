@@ -137,7 +137,10 @@ install: pre-commit-install $(ANSIBLE_DIR)/vendor ## Install everything needed l
 .PHONY: lint
 lint: ## Run pre-commit hooks and ansible-lint on the whole repository
 	pre-commit run --all-files
-	ansible-lint $(ANSIBLE_DIR)/playbook.yml
+	@# The vault is only read at run time: without the password file, the linter never prompts.
+	@# ANSIBLE_CONFIG: from the repository root, ansible-lint would not find the vendored collections.
+	env -u ANSIBLE_VAULT_PASSWORD_FILE ANSIBLE_CONFIG=$(ANSIBLE_DIR)/ansible.cfg \
+		ansible-lint $(ANSIBLE_DIR)/playbook.yml $(ANSIBLE_DIR)/image.yml
 
 .PHONY: secrets-scan
 secrets-scan: ## Scan the whole git history for secrets (also run before every push)

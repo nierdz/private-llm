@@ -3,12 +3,17 @@
   hosts: all
   become: true
   gather_facts: false
-  # Not in group_vars: ansible/image.yml (run by Packer, without a terminal for the
-  # KeePassXC prompt) needs no secret and must not load the vault.
-  vars_files:
-    - vars/vault.yml
 
   pre_tasks:
+    # Loaded at run time, not with vars_files or group_vars: parsing the playbook (ansible-lint,
+    # syntax checks, CI) then needs no vault password, and ansible/image.yml (Packer, no terminal
+    # for the KeePassXC prompt) never loads it. Tagged always so --tags runs still get the secrets.
+    - name: Load the vault-encrypted secrets
+      ansible.builtin.include_vars:
+        file: vars/vault.yml
+      tags: [always]
+      no_log: true
+
     - name: Wait for the new instance to accept SSH connections
       ansible.builtin.wait_for_connection:
         timeout: 600

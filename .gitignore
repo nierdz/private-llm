@@ -3,9 +3,12 @@ venv/
 __pycache__/
 .direnv/
 .envrc.local
+# Local agent settings (permissions granted during a session)
+.qwen/
 
 # Ansible
 ansible/vendor/
+.ansible/
 *.retry
 
 # Terraform (state may contain infrastructure details)
