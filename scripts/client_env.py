@@ -65,6 +65,10 @@ def qwen_code_settings(domain: str, model: str, context_window: int) -> dict:
         # Followup suggestions re-send the whole conversation after each answer and miss the
         # prefix cache on this model: ~2 min of GPU and the KV cache filled twice per turn.
         "ui": {"enableFollowupSuggestions": False},
+        # Auto-memory runs an extraction agent after each turn: on this model it took ~6 min of
+        # GPU (51k uncached prompt tokens, 8k thinking tokens) and slowed the next request.
+        # Consolidation ("dream") is useless without it. QWEN.md still holds manual instructions.
+        "memory": {"enableManagedAutoMemory": False, "enableManagedAutoDream": False},
     }
 
 

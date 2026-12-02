@@ -88,8 +88,8 @@ brew install qwen-code
 
 Then generate its settings from the project values (served model name, context length, domain).
 The API key is read from `OPENAI_API_KEY`, so it never lands in the file, and usage statistics, on
-by default, are turned off, as are followup suggestions: they re-send the whole conversation after
-each answer, which keeps the GPUs busy for minutes on this model. This replaces the whole file,
+by default, are turned off, as are followup suggestions and auto-memory: both re-send the whole
+conversation after each answer, which keeps the GPUs busy for minutes on this model. This replaces the whole file,
 settings made in Qwen Code included:
 
 ```bash
