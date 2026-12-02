@@ -72,6 +72,37 @@ supporting one of them can use the server. `make client-env` prints the variable
 Agents configured through a file instead of the environment need the same three values: base URL,
 API key (`vault_vllm_api_key`) and model name (`vllm_served_model_name`).
 
+### Recommended agent: Qwen Code
+
+[Qwen Code](https://github.com/QwenLM/qwen-code) is tuned for Qwen models and talks Chat
+Completions, the model's native API. Claude Code works through the Anthropic API but is built for
+Claude: on the same audit of this repository, it took 57 minutes against about 12 for Qwen Code.
+Claude Code's per-turn system reminders also defeat vLLM's prefix cache on this model, and its auto
+mode cannot run against a third-party endpoint.
+
+Install it (tested with 0.29.1):
+
+```bash
+brew install qwen-code
+```
+
+Then generate its settings from the project values (served model name, context length, domain).
+The API key is read from `OPENAI_API_KEY`, so it never lands in the file, and usage statistics, on
+by default, are turned off, as are followup suggestions: they re-send the whole conversation after
+each answer, which keeps the GPUs busy for minutes on this model. This replaces the whole file,
+settings made in Qwen Code included:
+
+```bash
+mkdir -p ~/.qwen && make qwen-settings > ~/.qwen/settings.json
+```
+
+Run it again after changing `vllm_served_model_name`, `vllm_max_model_len`, `DNS_SUBDOMAIN` or
+`DNS_ZONE`. Start Qwen Code with:
+
+```bash
+eval "$(make client-env CLIENT_API=openai)" && qwen
+```
+
 `make image` builds a private image with Packer on a small CPU instance (a few cents), from
 which `make up` skips the NVIDIA driver download, its install and the reboot. Rebuild it after
 changing the NVIDIA or Docker settings, and from time to time for security updates; Terraform
@@ -109,7 +140,7 @@ Run `make help` for all targets. Main parameters:
 | `ANSIBLE_TAGS`      | `all`         | Roles to run                               |
 | `ANSIBLE_ARGS`      | `-v`          | Extra `ansible-playbook` arguments         |
 | `CONFIRM`           | `no`          | Must be `yes` for `storage-destroy`        |
-| `CLIENT_API`        | `all`         | Variables printed by `client-env`: `openai`, `anthropic` or `all` |
+| `CLIENT_API`        | `all`         | Variables printed by `client-env`: `openai` (Qwen Code), `anthropic` or `all` |
 | `SERVICE`           | `vllm`        | Container whose logs `make logs` follows: `vllm` or `caddy` |
 
 ## Configuration

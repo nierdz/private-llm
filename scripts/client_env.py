@@ -8,9 +8,13 @@ Reads the decrypted vault YAML from stdin, so the API key never touches disk.
 The model name is read from the Ansible variables, so it is defined in one place.
 Usage: ansible-vault view vault.yml | \
     python client_env.py --domain ia.igln.fr --vars-file group_vars/all/main.yml
+
+With --qwen-settings, prints a Qwen Code settings.json instead. It holds no secret (Qwen Code
+reads the key from OPENAI_API_KEY), so stdin is not read.
 """
 
 import argparse
+import json
 import shlex
 import sys
 from pathlib import Path
@@ -25,6 +29,43 @@ def served_model_name(vars_file: Path) -> str | None:
     if not isinstance(name, str) or "{{" in name:
         return None
     return name
+
+
+def max_model_len(vars_file: Path) -> int | None:
+    """Return vllm_max_model_len from an Ansible vars file, if it is a literal integer."""
+    variables = yaml.safe_load(vars_file.read_text()) or {}
+    length = variables.get("vllm_max_model_len")
+    return length if isinstance(length, int) else None
+
+
+def qwen_code_settings(domain: str, model: str, context_window: int) -> dict:
+    """~/.qwen/settings.json for Qwen Code (https://github.com/QwenLM/qwen-code)."""
+    return {
+        "modelProviders": {
+            "openai": [
+                {
+                    "id": model,
+                    "name": model,
+                    "baseUrl": f"https://{domain}/v1",
+                    # The key stays in the environment (make client-env), never in the file.
+                    "envKey": "OPENAI_API_KEY",
+                    "wireApi": "chat-completions",
+                    "generationConfig": {
+                        "contextWindowSize": context_window,
+                        "extra_body": {"enable_thinking": True},
+                    },
+                }
+            ]
+        },
+        # Without it, Qwen Code asks to sign in to a Qwen account.
+        "security": {"auth": {"selectedType": "openai"}},
+        "model": {"name": model},
+        # Usage statistics are sent by default.
+        "privacy": {"usageStatisticsEnabled": False},
+        # Followup suggestions re-send the whole conversation after each answer and miss the
+        # prefix cache on this model: ~2 min of GPU and the KV cache filled twice per turn.
+        "ui": {"enableFollowupSuggestions": False},
+    }
 
 
 def openai_exports(domain: str, api_key: str, model: str) -> dict[str, str]:
@@ -68,6 +109,11 @@ def main() -> int:
     )
     parser.add_argument("--model", help="Served model name (overrides --vars-file)")
     parser.add_argument(
+        "--qwen-settings",
+        action="store_true",
+        help="Print a Qwen Code settings.json instead of the exports (needs --vars-file)",
+    )
+    parser.add_argument(
         "--api",
         choices=[*API_EXPORTS, "all"],
         default="all",
@@ -82,6 +128,14 @@ def main() -> int:
             file=sys.stderr,
         )
         return 1
+
+    if args.qwen_settings:
+        context_window = max_model_len(args.vars_file) if args.vars_file else None
+        if not context_window:
+            print("No context size: pass --vars-file with a literal vllm_max_model_len", file=sys.stderr)
+            return 1
+        print(json.dumps(qwen_code_settings(args.domain, model, context_window), indent=2))
+        return 0
 
     secrets = yaml.safe_load(sys.stdin) or {}
     api_key = secrets.get("vault_vllm_api_key")

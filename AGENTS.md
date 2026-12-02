@@ -27,7 +27,7 @@ TLS certificates. This setup is intentionally designed for a single user.
 | `scripts/bin/openstack` | OpenStack CLI wrapper decrypting `secrets/terraform.env` for each call (put in `PATH` by `.envrc`) |
 | `scripts/openstack-shell.sh` | `make os-shell`: sub-shell holding only an OpenStack token, revoked on exit |
 | `scripts/close-volume.sh` | Run over SSH by `make destroy`: stops Docker, unmounts and closes the LUKS volume |
-| `scripts/client_env.py` | Prints the client environment variables (`make client-env`) |
+| `scripts/client_env.py` | Prints the client environment variables (`make client-env`) and the Qwen Code settings (`make qwen-settings`) |
 | `scripts/check-vault-encrypted.sh` | pre-commit guard against clear-text secrets |
 | `secrets/` | Vault-encrypted env files (only `*.example` are clear text) |
 | `docs/infomaniak-setup.md` | One-off Infomaniak and OVHcloud (DNS) setup |

@@ -308,6 +308,11 @@ client-env: ## Print the client environment: eval "$(make client-env)" (CLIENT_A
 		python $(MAIN_DIR)/scripts/client_env.py --domain $(LLM_DOMAIN) \
 			--vars-file $(ANSIBLE_DIR)/group_vars/all/main.yml --api $(CLIENT_API)
 
+.PHONY: qwen-settings
+qwen-settings: ## Print the Qwen Code settings: make qwen-settings > ~/.qwen/settings.json
+	@python $(MAIN_DIR)/scripts/client_env.py --domain $(LLM_DOMAIN) --qwen-settings \
+		--vars-file $(ANSIBLE_DIR)/group_vars/all/main.yml
+
 .PHONY: tf-fmt
 tf-fmt: ## Format all Terraform files
 	$(TERRAFORM) fmt -recursive $(MAIN_DIR)/terraform
