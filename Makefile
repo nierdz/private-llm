@@ -55,6 +55,8 @@ ANSIBLE_TAGS ?= all
 CONFIRM ?= no
 CLIENT_API ?= all
 SERVICE ?= vllm
+# Interval (seconds) between the two samples of `make metrics-watch`.
+WATCH_SECONDS ?= 10
 
 # The vault password is read from KeePassXC (see scripts/vault-pass-keepassxc.sh).
 export ANSIBLE_VAULT_PASSWORD_FILE ?= $(MAIN_DIR)/scripts/vault-pass-keepassxc.sh
@@ -338,6 +340,19 @@ metrics: ## Show the key vLLM metrics (KV cache, prefix cache, spec decode, late
 		ubuntu@$$ip \
 		"curl --fail --silent --show-error http://127.0.0.1:$$port/metrics" | \
 		python $(MAIN_DIR)/scripts/vllm_metrics.py
+
+# The counters of `make metrics` are cumulative since the vLLM process started: they mix the
+# whole lifetime of the server. metrics-watch samples /metrics twice, WATCH_SECONDS apart, and
+# reports the rates over that interval instead (prefix cache, spec decode, throughput).
+.PHONY: metrics-watch
+metrics-watch: ## Measure vLLM rates over an interval (WATCH_SECONDS=10)
+	ip="$$($(TERRAFORM) -chdir=$(COMPUTE_DIR) output -raw instance_ip)"; \
+	port="$$(python -c 'import sys, yaml; print(yaml.safe_load(open(sys.argv[1]))["vllm_port"])' \
+		$(ANSIBLE_DIR)/group_vars/all/main.yml)"; \
+	ssh -i $(SSH_KEY) -o UserKnownHostsFile=$(KNOWN_HOSTS) \
+		ubuntu@$$ip \
+		"curl --fail --silent --show-error http://127.0.0.1:$$port/metrics && printf '\n@@SAMPLE@@\n' && sleep $(WATCH_SECONDS) && curl --fail --silent --show-error http://127.0.0.1:$$port/metrics" | \
+		python $(MAIN_DIR)/scripts/vllm_metrics.py --diff --interval $(WATCH_SECONDS)
 
 .PHONY: client-env
 client-env: ## Print the client environment: eval "$(make client-env)" (CLIENT_API=openai|anthropic|all)
