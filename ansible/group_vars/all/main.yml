@@ -13,6 +13,8 @@ llm_acme_email: ""  # Optional: contact address for Let's Encrypt expiry notices
 llm_data_mount: /mnt/llm-data
 llm_data_label: llm-data
 llm_data_luks_name: llm-data
+# Read-ahead in 512-byte sectors (8 MiB), for weight loading: see the storage role.
+llm_data_read_ahead_sectors: 16384
 
 # --- Image build ---------------------------------------------------------------
 # true only in ansible/image.yml (Packer, no GPU): skips the GPU check, the reboot and
@@ -72,7 +74,9 @@ vllm_speculative_config:
 #   them. By default it is pinned in host RAM, rounded up to ~32 GiB: more than the instance has.
 # - attention-config.indexer_kv_dtype fp8: sparse attention index cache, as in the recipe.
 # - safetensors-load-strategy prefetch: reads the shards into the page cache ahead of the
-#   workers. With Qwen3.8-27B on a 200 MB/s volume, loading went from 340 s to 138 s.
+#   workers. With Qwen3.8-27B on a 200 MB/s volume, loading went from 340 s to 138 s. Qwen4
+#   does not fit in the 32 GB of RAM, so part of it is read twice: try without it once the
+#   larger read-ahead (llm_data_read_ahead_sectors) has been measured.
 vllm_extra_args:
   - --trust-remote-code
   - --engram-config.cpu_offload

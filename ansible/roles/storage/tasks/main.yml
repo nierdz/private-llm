@@ -95,6 +95,19 @@
     state: ephemeral
   when: storage_findmnt.rc == 1
 
+# vLLM reads the weights through mmap, in requests no larger than the read-ahead. With the
+# default 128 KiB, the IOPS cap of the volume (1000) is reached long before its throughput cap
+# (400 MB/s): about 90 MB/s were measured.
+- name: Read the read-ahead of the volume
+  ansible.builtin.command: blockdev --getra /dev/mapper/{{ llm_data_luks_name }}
+  register: storage_read_ahead
+  changed_when: false
+
+- name: Enlarge the read-ahead of the volume
+  ansible.builtin.command: blockdev --setra {{ llm_data_read_ahead_sectors }} /dev/mapper/{{ llm_data_luks_name }}
+  changed_when: true
+  when: storage_read_ahead.stdout | int != llm_data_read_ahead_sectors | int
+
 - name: Create data directories
   ansible.builtin.file:
     path: "{{ llm_data_mount }}/{{ item }}"
