@@ -55,8 +55,8 @@ vllm_max_num_batched_tokens: 8192
 # so the same settings work on single and multi-GPU flavors.
 vllm_tensor_parallel_size: auto
 vllm_port: 8000
-# Time allowed for the engine to start, in seconds. The first start downloads 60 GB of
-# weights, which can exceed vLLM's default of 600.
+# Time allowed for the engine to start, in seconds (vLLM's default, 600, is too short: loading
+# took 16 min on 4xL4), and for the 60 GB download of the first start.
 vllm_startup_timeout: 3600
 # Qwen checkpoints are multimodal: skip the vision encoder (text-only coding use)
 # and give its GPU memory to the KV cache. Set to false to accept image inputs.
@@ -68,6 +68,10 @@ vllm_speculative_config:
   method: mtp
   num_speculative_tokens: 3
   index_share_for_mtp_iteration: true
+# Load the MTP module from a directory linking only to the shards it uses (3 of 33). Otherwise
+# vLLM reads the whole checkpoint again: 9 min 24 s on 4xL4. Set to false if the MTP module
+# fails to load.
+vllm_mtp_draft_dir: true
 # Extra command line flags.
 # - trust-remote-code: the Qwen4 tokenizer and chat format are Python code in the model repository.
 # - engram-config.cpu_offload false: keep the 20.5 GB N-gram table on the GPUs, split between
