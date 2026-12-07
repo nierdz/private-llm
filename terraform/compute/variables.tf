@@ -45,8 +45,14 @@ variable "ssh_allowed_cidrs" {
   type        = list(string)
 }
 
+variable "http_allowed_cidrs" {
+  description = "CIDRs allowed to reach port 80. Keep it open: Let's Encrypt validates the domain from unpublished addresses, and Caddy only redirects other requests to HTTPS."
+  type        = list(string)
+  default     = ["0.0.0.0/0"]
+}
+
 variable "https_allowed_cidrs" {
-  description = "CIDRs allowed to reach HTTP(S). Port 80 is needed for Let's Encrypt."
+  description = "CIDRs allowed to reach the API on port 443."
   type        = list(string)
   default     = ["0.0.0.0/0"]
 }

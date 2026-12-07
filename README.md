@@ -139,7 +139,8 @@ Run `make help` for all targets. Main parameters:
 | `SSH_KEY`           | `~/.ssh/id_ed25519` | Private key (`.pub` is used for Terraform) |
 | `SSH_ALLOWED_CIDRS` | `auto`        | JSON list of CIDRs allowed on SSH; `auto` = your current public IPv4 (`/32`) |
 | `PUBLIC_IP_URL`     | `https://api.ipify.org` | Service used to detect your public IPv4 for `auto` |
-| `HTTPS_ALLOWED_CIDRS` | `["0.0.0.0/0"]` | JSON list of CIDRs allowed on ports 80 and 443 |
+| `HTTP_ALLOWED_CIDRS` | `["0.0.0.0/0"]` | JSON list of CIDRs allowed on port 80; keep it open for Let's Encrypt |
+| `HTTPS_ALLOWED_CIDRS` | `["0.0.0.0/0"]` | JSON list of CIDRs allowed on port 443 (API); `auto` = your current public IPv4 (`/32`) |
 | `ANSIBLE_TAGS`      | `all`         | Roles to run                               |
 | `ANSIBLE_ARGS`      | `-v`          | Extra `ansible-playbook` arguments         |
 | `CONFIRM`           | `no`          | Must be `yes` for `storage-destroy`        |
@@ -164,8 +165,9 @@ and the N-gram table take 60 GB of GPU memory: use four L4 (96 GB), two are too 
   cannot start (its data, images included, lives on the volume, and the mount point is immutable,
   so nothing lands on the root disk). `make status` reports this state, plus GPUs, containers and
   the public endpoint.
-- The API is protected by a random key (`vault_vllm_api_key`) and TLS. Restrict `HTTPS_ALLOWED_CIDRS`
-  to your IPs if you have a fixed one; keep port 80 open for Let's Encrypt, or switch Caddy to a DNS challenge.
+- The API is protected by a random key (`vault_vllm_api_key`) and TLS. To also
+  restrict who can reach it, set `HTTPS_ALLOWED_CIDRS` to your IPs, or to `auto` for your current one (re-run
+  `make apply` when it changes). Port 80 has its own `HTTP_ALLOWED_CIDRS`: keep it open for Let's Encrypt.
 - Prompts and code travel only between your machine and your Infomaniak instance, as long as your agent
   has no other model provider configured. Check your agent's own telemetry settings: `make client-env`
   only disables it for agents that honour `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC`.

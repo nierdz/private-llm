@@ -2,6 +2,10 @@
 {% if llm_acme_email %}
 	email {{ llm_acme_email }}
 {% endif %}
+	# HTTP challenge only (port 80): port 443 may be closed to Let's Encrypt (HTTPS_ALLOWED_CIDRS).
+	cert_issuer acme {
+		disable_tlsalpn_challenge
+	}
 }
 
 {{ llm_domain }} {
