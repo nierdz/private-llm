@@ -58,6 +58,7 @@ Every command that decrypts a secret asks for the KeePassXC database password on
 make up                                        # instance + DNS + full deployment (from the custom image)
 eval "$(make client-env)"                      # export the client settings, then start your agent
 make metrics                                   # key vLLM metrics: cache, spec decode, latency
+make metrics-watch                             # key vLLM rates over an interval: hit rate, tokens/s, TTFT
 make down                                      # destroy instance and DNS record, keep the volume
 ```
 
@@ -144,6 +145,7 @@ Run `make help` for all targets. Main parameters:
 | `CONFIRM`           | `no`          | Must be `yes` for `storage-destroy`        |
 | `CLIENT_API`        | `all`         | Variables printed by `client-env`: `openai` (Qwen Code), `anthropic` or `all` |
 | `SERVICE`           | `vllm`        | Container whose logs `make logs` follows: `vllm` or `caddy` |
+| `WATCH_SECONDS`     | `10`          | Interval (seconds) between the two samples of `make metrics-watch` |
 
 ## Configuration
 
