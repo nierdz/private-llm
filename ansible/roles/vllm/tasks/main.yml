@@ -25,8 +25,12 @@
       - "127.0.0.1:{{ vllm_port }}:8000"
     volumes:
       - "{{ llm_data_mount }}/huggingface:/root/.cache/huggingface"
-      # torch.compile and CUDA graph caches: faster startups after the first one.
+      # vLLM cache directory: torch.compile artifacts and CUDA graphs when enabled. Qwen4
+      # disables torch.compile, so it stays small; kept for models and versions that use it.
       - "{{ llm_data_mount }}/vllm-cache:/root/.cache/vllm"
+      # Triton kernel cache (default location: TRITON_CACHE_DIR is unset). Unmounted it dies
+      # with the container and every time the container is recreated recompiles the kernels from scratch.
+      - "{{ llm_data_mount }}/vllm-cache/triton:/root/.triton"
     env: >-
       {{ {'VLLM_API_KEY': vllm_api_key, 'VLLM_ENGINE_READY_TIMEOUT_S': vllm_startup_timeout | string}
          | combine({'HF_TOKEN': vllm_hf_token} if vllm_hf_token else {}) }}
