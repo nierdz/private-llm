@@ -25,7 +25,7 @@ resource "openstack_networking_secgroup_v2" "llm" {
 locals {
   ingress_rules = merge(
     { for cidr in var.ssh_allowed_cidrs : "ssh-${cidr}" => { port = 22, cidr = cidr } },
-    { for cidr in var.https_allowed_cidrs : "http-${cidr}" => { port = 80, cidr = cidr } },
+    { for cidr in var.http_allowed_cidrs : "http-${cidr}" => { port = 80, cidr = cidr } },
     { for cidr in var.https_allowed_cidrs : "https-${cidr}" => { port = 443, cidr = cidr } },
   )
 }

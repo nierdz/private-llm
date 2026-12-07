@@ -48,6 +48,9 @@ SSH_KEY ?= $(HOME)/.ssh/id_ed25519
 # "auto" restricts SSH to the current public IPv4 of this machine.
 SSH_ALLOWED_CIDRS ?= auto
 PUBLIC_IP_URL ?= https://api.ipify.org
+# Port 80 only serves the Let's Encrypt challenge and redirects: it must stay open.
+HTTP_ALLOWED_CIDRS ?= ["0.0.0.0/0"]
+# API. "auto" restricts it to the current public IPv4 of this machine, like SSH.
 HTTPS_ALLOWED_CIDRS ?= ["0.0.0.0/0"]
 
 ANSIBLE_ARGS ?= -v
@@ -79,7 +82,7 @@ export TF_VAR_volume_type := $(VOLUME_TYPE)
 export TF_VAR_dns_zone := $(DNS_ZONE)
 export TF_VAR_dns_subdomain := $(DNS_SUBDOMAIN)
 export TF_VAR_ssh_public_key_file := $(SSH_KEY).pub
-export TF_VAR_https_allowed_cidrs := $(HTTPS_ALLOWED_CIDRS)
+export TF_VAR_http_allowed_cidrs := $(HTTP_ALLOWED_CIDRS)
 
 # Load the vault-encrypted Terraform credentials into the environment. The token of
 # `make os-shell` is dropped first: mixed with a password, the OpenStack client fails
@@ -87,20 +90,20 @@ export TF_VAR_https_allowed_cidrs := $(HTTPS_ALLOWED_CIDRS)
 LOAD_SECRETS = unset OS_AUTH_TYPE OS_TOKEN; set -a; source <(ansible-vault view $(TF_SECRETS_FILE)); set +a
 # OpenStack CLI wrapper loading the same credentials on each call (see scripts/bin/openstack).
 OPENSTACK := $(MAIN_DIR)/scripts/bin/openstack
-# Export TF_VAR_ssh_allowed_cidrs, resolving SSH_ALLOWED_CIDRS=auto to our public IPv4.
+# Export TF_VAR_ssh_allowed_cidrs and TF_VAR_https_allowed_cidrs, resolving auto to our public IPv4.
 # Done in the recipe (not at parse time) so that only compute targets call PUBLIC_IP_URL.
-SSH_CIDRS_ENV = if [ '$(SSH_ALLOWED_CIDRS)' = auto ]; then \
+CIDRS_ENV = export TF_VAR_ssh_allowed_cidrs='$(SSH_ALLOWED_CIDRS)' TF_VAR_https_allowed_cidrs='$(HTTPS_ALLOWED_CIDRS)'; \
+	if [ '$(SSH_ALLOWED_CIDRS)' = auto ] || [ '$(HTTPS_ALLOWED_CIDRS)' = auto ]; then \
 		public_ip="$$(curl -4 --fail --silent --show-error $(PUBLIC_IP_URL))"; \
-		export TF_VAR_ssh_allowed_cidrs="[\"$${public_ip}/32\"]"; \
-	else \
-		export TF_VAR_ssh_allowed_cidrs='$(SSH_ALLOWED_CIDRS)'; \
+		if [ '$(SSH_ALLOWED_CIDRS)' = auto ]; then TF_VAR_ssh_allowed_cidrs="[\"$${public_ip}/32\"]"; fi; \
+		if [ '$(HTTPS_ALLOWED_CIDRS)' = auto ]; then TF_VAR_https_allowed_cidrs="[\"$${public_ip}/32\"]"; fi; \
 	fi
 # Run Terraform in directory $(1) with arguments $(2).
 tf = $(LOAD_SECRETS); $(TERRAFORM) -chdir=$(1) $(2)
 # terraform init needs no credentials: skip the KeePassXC prompt.
 tf_init = $(TERRAFORM) -chdir=$(1) init
 # Run Terraform in the compute stack with arguments $(1).
-tf_compute = $(LOAD_SECRETS); $(SSH_CIDRS_ENV); $(TERRAFORM) -chdir=$(COMPUTE_DIR) $(1)
+tf_compute = $(LOAD_SECRETS); $(CIDRS_ENV); $(TERRAFORM) -chdir=$(COMPUTE_DIR) $(1)
 
 .PHONY: help
 help: ## Show this help
