@@ -63,13 +63,25 @@ anything, and no cloud credential is required.
 These targets cost money or destroy data. **Never run them without explicit approval from the
 user in the current conversation**:
 
-- `make up`, `make apply`, `make ansible-run`: create or modify billed GPU resources.
+- `make up`, `make apply`: create or modify billed GPU resources.
 - `make image`: creates a billed build instance, a security group and a stored image.
 - `make down`, `make destroy`: destroy the instance (cheap to recreate, but interrupts the user).
 - `make storage-apply`, `make storage-destroy`: the latter deletes the downloaded model weights.
 - Any raw `terraform apply|destroy|import`, mutating `openstack` command or OVH API call.
 
 A stopped instance may still be billed: the only reliable way to stop paying is to destroy it.
+
+Ansible and SSH:
+
+- Never run Ansible against the instance: no `make ansible-run`, `ansible-playbook` or ad-hoc `ansible`
+  command. Edit the code and let the user apply it: recreating the vLLM container interrupts the
+  service and reloads the model for many minutes. `make lint` (`ansible-lint`) is fine.
+- Over SSH, only run read-only commands that carry no risk at all (`df -h`, `docker ps`, `docker logs`,
+  `nvidia-smi`, `make status`, `make metrics`). Never write, delete, install, restart, stop or
+  reconfigure anything, and no `docker exec` unless the command inside is itself read-only. If in
+  doubt, do not run it: give the command to the user.
+- Read-only is not enough if it prints a secret: no `docker inspect vllm`, `docker exec vllm env` or
+  `/proc/*/environ`, which show the API key.
 
 Git:
 
