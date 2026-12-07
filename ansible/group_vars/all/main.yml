@@ -16,6 +16,13 @@ llm_data_luks_name: llm-data
 # Read-ahead in 512-byte sectors (8 MiB), for weight loading: see the storage role.
 llm_data_read_ahead_sectors: 16384
 
+# --- Containers ---------------------------------------------------------------
+# Docker does not rotate logs by default, and they live on the persistent volume, where they
+# survive `make down`. Changing this recreates the containers, so it reloads the model.
+container_log_options:
+  max-size: 10m
+  max-file: "3"
+
 # --- Image build ---------------------------------------------------------------
 # true only in ansible/image.yml (Packer, no GPU): skips the GPU check, the reboot and
 # starting Docker. Rebuild the image (make image) after changing the NVIDIA or Docker settings.
