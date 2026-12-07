@@ -73,6 +73,8 @@
     image: "{{ vllm_image }}"
     state: started
     restart_policy: unless-stopped
+    log_driver: json-file
+    log_options: "{{ container_log_options }}"
     ipc_mode: host
     device_requests:
       - driver: nvidia

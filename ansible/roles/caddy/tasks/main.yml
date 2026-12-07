@@ -14,6 +14,8 @@
     image: "caddy:{{ caddy_version }}"
     state: started
     restart_policy: unless-stopped
+    log_driver: json-file
+    log_options: "{{ container_log_options }}"
     network_mode: host
     volumes:
       - "{{ llm_data_mount }}/caddy/Caddyfile:/etc/caddy/Caddyfile:ro"
