@@ -17,15 +17,15 @@ export PATH := $(VIRTUALENV_DIR)/bin:$(PATH)
 
 # ---------------------------------------------------------------------------
 # Parameters: every one can be set in the environment or on the command line,
-# e.g.  FLAVOR=nvl4-4-a16-ram32-disk80-perf2 make up
+# e.g.  VOLUME_SIZE=300 make storage-apply
 # ---------------------------------------------------------------------------
 PYTHON_VERSION ?= $(shell cat $(MAIN_DIR)/.python-version)
 TERRAFORM ?= terraform
 PACKER ?= packer
 
 # The OpenStack region and auth URL come from secrets/terraform.env (OS_REGION_NAME, OS_AUTH_URL).
-# 2x L4 (48 GB VRAM), 16 vCPU, 32 GB RAM, 80 GB local disk (room for the vLLM image).
-FLAVOR ?= nvl4-2-a16-ram32-disk80-perf2
+# 4x L4 (96 GB VRAM), 16 vCPU, 32 GB RAM, 80 GB local disk (room for the vLLM image).
+FLAVOR ?= nvl4-4-a16-ram32-disk80-perf2
 # Custom image built by `make image` (driver, Docker and toolkit preinstalled); the most
 # recent one wins. Stock Ubuntu instead: IMAGE='^Ubuntu 26\.04 LTS' IMAGE_VISIBILITY=public
 IMAGE_NAME_PREFIX ?= private-llm-ubuntu-26.04

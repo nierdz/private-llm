@@ -70,4 +70,4 @@ openstack network list --external
 ```
 
 If a default name is rejected, override it, for example
-`FLAVOR=nvl4-4-a16-ram32-disk80-perf2 IMAGE='^Ubuntu 24\.04' VOLUME_TYPE=<type> make up`.
+`FLAVOR=<flavor> IMAGE='^Ubuntu 24\.04' VOLUME_TYPE=<type> make up`.

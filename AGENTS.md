@@ -5,8 +5,8 @@ Human documentation lives in [README.md](README.md) and [docs/](docs/).
 
 ## Project overview
 
-Disposable private LLM: Terraform creates a 2× NVIDIA L4 GPU instance on the Infomaniak Public
-Cloud (OpenStack) and a DNS record at OVHcloud, Ansible deploys vLLM (Qwen3.8-27B-FP8) behind Caddy (TLS), and
+Disposable private LLM: Terraform creates a 4× NVIDIA L4 GPU instance on the Infomaniak Public
+Cloud (OpenStack) and a DNS record at OVHcloud, Ansible deploys vLLM (Qwen4-35B-A3B-FP8) behind Caddy (TLS), and
 any coding agent talks to it through the OpenAI- or Anthropic-compatible API. The instance is created with `make up`
 and destroyed with `make down`; a separate persistent volume keeps the model weights and
 TLS certificates. This setup is intentionally designed for a single user.
@@ -114,6 +114,10 @@ Secrets:
   `OPENAI_BASE_URL` must end with `/v1`.
 - The vLLM tool-call and reasoning parsers must match the model family. A wrong tool parser does
   not fail loudly: tool calls come back as raw text and agents stop working.
+- `--engram-config.cpu_offload false` (`vllm_extra_args`) keeps Qwen4's 20.5 GB N-gram table on the
+  GPUs. Do not remove it: the default pins the table in host RAM, and the L4 flavors stop at 32 GB.
+- `--trust-remote-code` runs Python code from the model repository: keep `vllm_model_revision` pinned
+  to a commit, and review the `*.py` files of the repository before changing it.
 - The default flavor, image regex and volume type are educated guesses until the GPU flavors are
   enabled on the project: check them with `openstack flavor list --all`, `openstack image list --public`
   and `openstack volume type list` (run by the user).

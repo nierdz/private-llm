@@ -1,7 +1,7 @@
 # private-llm
 
-A disposable, private LLM. One command creates a GPU instance (2× NVIDIA L4) on the Infomaniak
-Public Cloud, points `ia.igln.fr` at it (DNS hosted at OVHcloud) and serves Qwen3.8-27B (FP8)
+A disposable, private LLM. One command creates a GPU instance (4× NVIDIA L4) on the Infomaniak
+Public Cloud, points `ia.igln.fr` at it (DNS hosted at OVHcloud) and serves Qwen4-35B-A3B (FP8)
 with vLLM over HTTPS; another one destroys it.
 
 Everything secret is encrypted with `ansible-vault`, so this repository can be public.
@@ -9,8 +9,8 @@ Everything secret is encrypted with `ansible-vault`, so this repository can be p
 ## Architecture
 
 ```text
-Coding agent ─HTTPS + API key──> Caddy (TLS) ──> vLLM (Docker, GPU) ──> Qwen3.8-27B-FP8
-                  ia.igln.fr          on an Infomaniak 2× L4 instance
+Coding agent ─HTTPS + API key──> Caddy (TLS) ──> vLLM (Docker, GPU) ──> Qwen4-35B-A3B-FP8
+                  ia.igln.fr          on an Infomaniak 4× L4 instance
                                       └─ persistent volume (LUKS): weights + TLS certificates
 ```
 
@@ -77,8 +77,9 @@ API key (`vault_vllm_api_key`) and model name (`vllm_served_model_name`).
 
 [Qwen Code](https://github.com/QwenLM/qwen-code) is tuned for Qwen models and talks Chat
 Completions, the model's native API. Claude Code works through the Anthropic API but is built for
-Claude: on the same audit of this repository, it took 57 minutes against about 12 for Qwen Code.
-Claude Code's per-turn system reminders also defeat vLLM's prefix cache on this model, and its auto
+Claude: on the same audit of this repository, it took 57 minutes against about 12 for Qwen Code
+(measured with Qwen3.8-27B on 2× L4).
+Claude Code's per-turn system reminders also defeated vLLM's prefix cache on that model, and its auto
 mode cannot run against a third-party endpoint.
 
 Install it (tested with 0.29.1):
@@ -90,7 +91,7 @@ brew install qwen-code
 Then generate its settings from the project values (served model name, context length, domain).
 The API key is read from `OPENAI_API_KEY`, so it never lands in the file, and usage statistics, on
 by default, are turned off, as are followup suggestions and auto-memory: both re-send the whole
-conversation after each answer, which keeps the GPUs busy for minutes on this model. This replaces the whole file,
+conversation after each answer, which kept the GPUs busy for minutes with Qwen3.8-27B. This replaces the whole file,
 settings made in Qwen Code included:
 
 ```bash
@@ -113,7 +114,7 @@ To deploy from the stock Ubuntu image instead: `IMAGE='^Ubuntu 26\.04 LTS' IMAGE
 Parameters are read from the environment or the command line:
 
 ```bash
-FLAVOR=nvl4-4-a16-ram32-disk80-perf2 VOLUME_SIZE=300 make up
+INSTANCE_NAME=my-llm DNS_SUBDOMAIN=llm make up
 SSH_ALLOWED_CIDRS='["203.0.113.0/24"]' make up   # SSH from a range instead of your current IP
 ANSIBLE_TAGS=vllm ANSIBLE_ARGS=-vv make ansible-run   # re-run one role
 ```
@@ -122,7 +123,7 @@ Run `make help` for all targets. Main parameters:
 
 | Variable            | Default       | Meaning                                    |
 | ------------------- | ------------- | ------------------------------------------ |
-| `FLAVOR`            | `nvl4-2-a16-ram32-disk80-perf2` | GPU flavor (`make gpu-flavors`); `disk0` root disks are too small |
+| `FLAVOR`            | `nvl4-4-a16-ram32-disk80-perf2` | GPU flavor (`make gpu-flavors`); `disk0` root disks are too small |
 | `IMAGE_NAME_PREFIX` | `private-llm-ubuntu-26.04` | Name prefix of the images built by `make image` |
 | `IMAGE`             | `^private-llm-ubuntu-26\.04-` | Regex of the instance image name (most recent match) |
 | `IMAGE_VISIBILITY`  | `private`     | `public` to deploy from a stock image |
@@ -148,8 +149,8 @@ Run `make help` for all targets. Main parameters:
 
 Model, context length and vLLM settings live in `ansible/group_vars/all/main.yml`
 (`vllm_model`, `vllm_max_model_len`, `vllm_extra_args`, ...). On multi-GPU flavors the model is
-split across all GPUs automatically (`vllm_tensor_parallel_size: auto`). A single L4 (24 GB) is too
-small for this model: use at least two (48 GB). Flags needed by coding agents
+split across all GPUs automatically (`vllm_tensor_parallel_size: auto`). The weights
+and the N-gram table take 60 GB of GPU memory: use four L4 (96 GB), two are too small. Flags needed by coding agents
 (reasoning and tool-call parsers) are pinned in `ansible/roles/vllm/vars/main.yml`.
 
 ## Security notes

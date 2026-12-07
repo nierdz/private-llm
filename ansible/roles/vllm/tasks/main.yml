@@ -12,7 +12,7 @@
 - name: Run the vLLM OpenAI/Anthropic compatible server
   community.docker.docker_container:
     name: vllm
-    image: "{{ vllm_image }}:{{ vllm_version }}"
+    image: "{{ vllm_image }}"
     state: started
     restart_policy: unless-stopped
     ipc_mode: host
@@ -27,7 +27,9 @@
       - "{{ llm_data_mount }}/huggingface:/root/.cache/huggingface"
       # torch.compile and CUDA graph caches: faster startups after the first one.
       - "{{ llm_data_mount }}/vllm-cache:/root/.cache/vllm"
-    env: "{{ {'VLLM_API_KEY': vllm_api_key} | combine({'HF_TOKEN': vllm_hf_token} if vllm_hf_token else {}) }}"
+    env: >-
+      {{ {'VLLM_API_KEY': vllm_api_key, 'VLLM_ENGINE_READY_TIMEOUT_S': vllm_startup_timeout | string}
+         | combine({'HF_TOKEN': vllm_hf_token} if vllm_hf_token else {}) }}
     command: >-
       {{ [vllm_model] + vllm_base_args
          + (['--language-model-only'] if vllm_language_model_only | bool else [])
@@ -41,6 +43,6 @@
     status_code: 200
   register: vllm_health
   until: vllm_health.status == 200
-  retries: 180
+  retries: "{{ (vllm_startup_timeout | int) // 10 }}"
   delay: 10
   changed_when: false

@@ -7,7 +7,7 @@ variable "instance_name" {
 variable "flavor_name" {
   description = "GPU flavor (only visible once Infomaniak support has enabled GPUs): nvl4[-<GPU count>]-a<vCPU>-ram<GB>-disk<GB>-perf<n>, NVIDIA L4 24GB each; multi-GPU flavors stop at 16 vCPU and 32 GB RAM. perf1/perf2: root disk limited to 500/1000 IOPS and 200/400 MB/s. disk0 sizes the root disk to the image: too small for the driver and Docker images."
   type        = string
-  default     = "nvl4-2-a16-ram32-disk80-perf2"
+  default     = "nvl4-4-a16-ram32-disk80-perf2"
 }
 
 variable "image_name_regex" {
