@@ -1,0 +1,96 @@
+---
+name: CI
+
+# The same validations as `make lint` and the "safe to run at any time" checks of AGENTS.md.
+# Nothing here needs cloud credentials or secrets: the vault password only lives in KeePassXC
+# (interactive terminal), so CI cannot decrypt anything, by design.
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: Lint (pre-commit, gitleaks, ansible-lint)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # The gitleaks hook below scans the whole history
+
+      # The terraform_fmt and packer_fmt pre-commit hooks need both binaries on PATH.
+      # Same versions as the development machines.
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.7.5
+
+      - name: Install Packer
+        run: |-
+          curl --fail --silent --show-error --location \
+            --output packer.zip "https://releases.hashicorp.com/packer/1.16.3/packer_1.16.3_linux_amd64.zip"
+          # -o: the runner image ships a /usr/local/bin/packer; without it, unzip prompts
+          # for replacement, gets EOF and fails.
+          sudo unzip -o -d /usr/local/bin packer.zip packer
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version-file: .python-version
+          cache: pip
+
+      # Not `make install`: its venv target builds Python with pyenv, slow on a runner. The
+      # tools installed globally are found anyway: the Makefile only prepends venv/bin to PATH.
+      - name: Install the Python tools and the Galaxy collections
+        run: |-
+          pip install --requirement requirements.txt
+          ansible-galaxy collection install \
+            --requirements-file ansible/requirements.yml \
+            --collections-path ansible/vendor/collections
+
+      # Single source of truth: CI runs the same targets as the developers.
+      - name: make lint
+        run: make lint
+
+      - name: make secrets-scan
+        run: make secrets-scan
+
+  terraform:
+    name: Terraform validate (${{ matrix.stack }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        stack: [compute, storage]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: 1.7.5
+      - name: terraform init (no backend, no credentials needed)
+        run: terraform -chdir=terraform/${{ matrix.stack }} init -backend=false
+      - name: terraform validate
+        run: terraform -chdir=terraform/${{ matrix.stack }} validate
+
+  packer:
+    name: Packer validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Packer
+        run: |-
+          curl --fail --silent --show-error --location \
+            --output packer.zip "https://releases.hashicorp.com/packer/1.16.3/packer_1.16.3_linux_amd64.zip"
+          # -o: the runner image ships a /usr/local/bin/packer; without it, unzip prompts
+          # for replacement, gets EOF and fails.
+          sudo unzip -o -d /usr/local/bin packer.zip packer
+      - name: packer validate (syntax only, no plugin download)
+        run: packer validate -syntax-only packer/

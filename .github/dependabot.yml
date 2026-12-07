@@ -1,0 +1,38 @@
+---
+# Weekly update PRs for the pinned dependencies.
+#
+# Deliberately absent:
+# - docker: vllm_image (pinned by digest) and caddy_version live in
+#   ansible/group_vars/all/main.yml, a file Dependabot does not scan.
+# - galaxy: Dependabot has no ecosystem for ansible/requirements.yml; the collections move
+#   slowly, check them by hand from time to time.
+
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+  - package-ecosystem: pre-commit
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+  # Each stack has its own versions.tf and .terraform.lock.hcl; Dependabot bumps the version
+  # constraint and re-locks it (`terraform providers lock`), so `terraform init` keeps working.
+  - package-ecosystem: terraform
+    directory: /terraform/compute
+    schedule:
+      interval: weekly
+      day: monday
+  - package-ecosystem: terraform
+    directory: /terraform/storage
+    schedule:
+      interval: weekly
+      day: monday
