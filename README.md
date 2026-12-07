@@ -160,7 +160,8 @@ and the N-gram table take 60 GB of GPU memory: use four L4 (96 GB), two are too 
   the volume is not unlocked at boot. Once the instance is destroyed, the volume is unreadable.
   After a reboot of the instance, run `make ansible-run` to unlock it again; until then Docker
   cannot start (its data, images included, lives on the volume, and the mount point is immutable,
-  so nothing lands on the root disk).
+  so nothing lands on the root disk). `make status` reports this state, plus GPUs, containers and
+  the public endpoint.
 - The API is protected by a random key (`vault_vllm_api_key`) and TLS. Restrict `HTTPS_ALLOWED_CIDRS`
   to your IPs if you have a fixed one; keep port 80 open for Let's Encrypt, or switch Caddy to a DNS challenge.
 - Prompts and code travel only between your machine and your Infomaniak instance, as long as your agent

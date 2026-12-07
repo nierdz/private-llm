@@ -295,6 +295,28 @@ ssh: ## SSH into the instance
 	ssh -i $(SSH_KEY) -o UserKnownHostsFile=$(KNOWN_HOSTS) \
 		ubuntu@"$$($(TERRAFORM) -chdir=$(COMPUTE_DIR) output -raw instance_ip)"
 
+.PHONY: status
+status: ## Report the instance state (volume, Docker, GPU) and the public endpoint
+	@ip="$$($(TERRAFORM) -chdir=$(COMPUTE_DIR) output -raw instance_ip 2>/dev/null)" || ip=""; \
+	if [ -z "$$ip" ]; then \
+		echo "No instance IP in the Terraform state: run 'make up' (or 'make init' first)"; \
+		exit 1; \
+	fi; \
+	echo "instance: $(INSTANCE_NAME) at $$ip"; \
+	echo "endpoint: https://$(LLM_DOMAIN)"; \
+	echo; \
+	ssh -i $(SSH_KEY) -o UserKnownHostsFile=$(KNOWN_HOSTS) -o BatchMode=yes -o ConnectTimeout=10 \
+		ubuntu@"$$ip" 'sudo sh -s' < $(MAIN_DIR)/scripts/instance-status.sh || { \
+		echo "SSH failed: instance destroyed, your public IP changed (re-run 'make apply'),"; \
+		echo "or host key not trusted yet (run 'make up')"; \
+	}; \
+	echo; \
+	if curl --fail --silent --show-error --max-time 10 https://$(LLM_DOMAIN)/health >/dev/null 2>&1; then \
+		echo "public  : endpoint healthy"; \
+	else \
+		echo "public  : endpoint NOT answering"; \
+	fi
+
 .PHONY: health
 health: ## Query the public /health endpoint of the LLM server
 	curl --fail --silent --show-error https://$(LLM_DOMAIN)/health && echo "healthy"
