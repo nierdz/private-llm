@@ -33,8 +33,8 @@ TLS certificates. This setup is intentionally designed for a single user.
 | `scripts/check-vault-encrypted.sh` | pre-commit guard against clear-text secrets |
 | `secrets/` | Vault-encrypted env files (only `*.example` are clear text) |
 | `docs/infomaniak-setup.md` | One-off Infomaniak and OVHcloud (DNS) setup |
-| `.github/workflows/ci.yml` | CI on every push: lint (pre-commit, gitleaks, ansible-lint), terraform and packer validate |
-| `.github/dependabot.yml` | Weekly update PRs: GitHub Actions, pip, pre-commit hooks |
+| `.github/workflows/ci.yml` | CI on pull requests and on `main`: lint (pre-commit, gitleaks, ansible-lint), terraform and packer validate |
+| `.github/dependabot.yml` | Weekly update PRs: GitHub Actions, pip, pre-commit hooks, Terraform providers |
 
 ## Commands
 
@@ -54,7 +54,7 @@ terraform -chdir=terraform/storage init -backend=false && terraform -chdir=terra
 packer validate -syntax-only packer/
 ```
 
-The CI (`.github/workflows/ci.yml`) runs these same checks on every push. Like `make lint`, it
+The CI (`.github/workflows/ci.yml`) runs these same checks on pull requests and on `main`. Like `make lint`, it
 needs no secret: the vault password only lives in KeePassXC, so nothing in CI can decrypt
 anything, and no cloud credential is required.
 

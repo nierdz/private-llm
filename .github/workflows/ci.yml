@@ -5,8 +5,10 @@ name: CI
 # Nothing here needs cloud credentials or secrets: the vault password only lives in KeePassXC
 # (interactive terminal), so CI cannot decrypt anything, by design.
 
+# On the branch while its pull request is open, then on main once it is merged.
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
