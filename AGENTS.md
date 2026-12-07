@@ -135,6 +135,8 @@ Secrets:
   not fail loudly: tool calls come back as raw text and agents stop working.
 - `--engram-config.cpu_offload false` (`vllm_extra_args`) keeps Qwen4's 20.5 GB N-gram table on the
   GPUs. Do not remove it: the default pins the table in host RAM, and the L4 flavors stop at 32 GB.
+- vLLM loads the MTP module as a second model. `ansible/roles/vllm/files/mtp_draft_dir.py` gives it a
+  directory linking only to the shards it uses; `vllm_mtp_draft_dir: false` goes back to the default.
 - `--trust-remote-code` runs Python code from the model repository: keep `vllm_model_revision` pinned
   to a commit, and review the `*.py` files of the repository before changing it.
 - The default flavor, image regex and volume type are educated guesses until the GPU flavors are

@@ -1,4 +1,7 @@
 ---
+# Snapshot of the pinned revision in the Hugging Face cache, as seen from the host.
+vllm_snapshot_dir: >-
+  {{ llm_data_mount }}/huggingface/hub/models--{{ vllm_model | replace('/', '--') }}/snapshots/{{ vllm_model_revision }}
 # Flags required by coding agents (tool calling) are fixed here on purpose:
 # - qwen4 reasoning parser separates thinking from the answer;
 # - qwen4 tool parser parses Qwen4 tool calls, as in the official vLLM recipe

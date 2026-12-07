@@ -9,6 +9,64 @@
     vllm_tensor_parallel_size_effective: >-
       {{ (vllm_gpus.stdout_lines | length) if vllm_tensor_parallel_size == 'auto' else vllm_tensor_parallel_size }}
 
+# The MTP module is loaded as a second model: give it a directory with only the shards it uses,
+# otherwise vLLM reads the whole checkpoint twice (see files/mtp_draft_dir.py).
+- name: Prepare the MTP draft directory
+  when: vllm_mtp_draft_dir | bool and vllm_speculative_config.method | default('') == 'mtp'
+  block:
+    - name: Install the script building the MTP draft directory
+      ansible.builtin.copy:
+        src: mtp_draft_dir.py
+        dest: /usr/local/bin/mtp_draft_dir.py
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Check whether the weights are already on the volume
+      ansible.builtin.command:
+        argv: [/usr/local/bin/mtp_draft_dir.py, --check, "{{ vllm_snapshot_dir }}"]
+      register: vllm_snapshot
+      changed_when: false
+      failed_when: vllm_snapshot.rc not in [0, 3]  # 3: missing or incomplete
+
+    - name: Download the weights (first start only)
+      ansible.builtin.command:
+        argv:
+          - docker
+          - run
+          - --rm
+          - --env
+          - HF_TOKEN
+          - --volume
+          - "{{ llm_data_mount }}/huggingface:/root/.cache/huggingface"
+          - --entrypoint
+          - hf
+          - "{{ vllm_image }}"
+          - download
+          - "{{ vllm_model }}"
+          - --revision
+          - "{{ vllm_model_revision }}"
+      environment: "{{ {'HF_TOKEN': vllm_hf_token} if vllm_hf_token else {} }}"
+      async: "{{ vllm_startup_timeout | int }}"
+      poll: 10
+      changed_when: true
+      when: vllm_snapshot.rc == 3
+      no_log: true  # The environment contains secrets.
+
+    - name: Link the files of the MTP module
+      ansible.builtin.command:
+        argv:
+          - /usr/local/bin/mtp_draft_dir.py
+          - "{{ vllm_snapshot_dir }}"
+          - "{{ llm_data_mount }}/huggingface/mtp-draft"
+      register: vllm_mtp_links
+      changed_when: vllm_mtp_links.stdout == 'changed'
+
+    - name: Use this directory as the draft model
+      ansible.builtin.set_fact:
+        vllm_speculative_config_effective: >-
+          {{ vllm_speculative_config | combine({'model': '/root/.cache/huggingface/mtp-draft'}) }}
+
 - name: Run the vLLM OpenAI/Anthropic compatible server
   community.docker.docker_container:
     name: vllm
@@ -28,8 +86,8 @@
       # vLLM cache directory: torch.compile artifacts and CUDA graphs when enabled. Qwen4
       # disables torch.compile, so it stays small; kept for models and versions that use it.
       - "{{ llm_data_mount }}/vllm-cache:/root/.cache/vllm"
-      # Triton kernel cache (default location: TRITON_CACHE_DIR is unset). Unmounted it dies
-      # with the container and every time the container is recreated recompiles the kernels from scratch.
+      # Triton kernel cache (default location: TRITON_CACHE_DIR is unset). Without this mount it
+      # is lost, and the kernels compiled again, each time the container is recreated.
       - "{{ llm_data_mount }}/vllm-cache/triton:/root/.triton"
     env: >-
       {{ {'VLLM_API_KEY': vllm_api_key, 'VLLM_ENGINE_READY_TIMEOUT_S': vllm_startup_timeout | string}
@@ -37,16 +95,18 @@
     command: >-
       {{ [vllm_model] + vllm_base_args
          + (['--language-model-only'] if vllm_language_model_only | bool else [])
-         + (['--speculative-config', vllm_speculative_config | to_json] if vllm_speculative_config else [])
+         + (['--speculative-config', vllm_speculative_config_effective | default(vllm_speculative_config) | to_json]
+            if vllm_speculative_config else [])
          + vllm_extra_args }}
   no_log: true  # The environment contains secrets.
 
-- name: Wait for vLLM to load the model (first start downloads the weights)
+# One more minute than the engine: its own timeout error then reaches the logs first.
+- name: Wait for vLLM to load the model
   ansible.builtin.uri:
     url: "http://127.0.0.1:{{ vllm_port }}/health"
     status_code: 200
   register: vllm_health
   until: vllm_health.status == 200
-  retries: "{{ (vllm_startup_timeout | int) // 10 }}"
+  retries: "{{ (vllm_startup_timeout | int) // 10 + 6 }}"
   delay: 10
   changed_when: false
